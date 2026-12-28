@@ -507,7 +507,7 @@ async function togglePin() {
 
 // ---- 桌面浮窗：窗口高度随内容自适应，宽度固定；名称联想展开时预留底部空间 ----
 const pageEl = ref<HTMLElement | null>(null)
-const WIN_WIDTH = 580
+const WIN_WIDTH = 560
 let fitRaf = 0
 let lastFitH = 0
 
@@ -890,7 +890,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 /* 桌面浮窗：内容贴边，macOS 顶栏叠加时给红绿灯让位 */
 .page.is-desktop {
   max-width: none;
-  padding: 5px 8px 9px;
+  padding: 3px 6px 5px;
 }
 
 .page.mac-overlay .panel {
@@ -900,8 +900,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .panel {
   background: #fff;
   border: 1px solid #ecedf3;
-  border-radius: 14px;
-  padding: 10px 14px 8px;
+  border-radius: 12px;
+  padding: 6px 10px 5px;
   box-shadow: 0 14px 34px -22px rgba(31, 41, 55, 0.25);
 }
 
@@ -909,9 +909,9 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  margin-bottom: 4px;
+  margin-bottom: 1px;
   -webkit-user-select: none;
   user-select: none;
 }
@@ -919,7 +919,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .toolbar-right {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
 .page.is-desktop .toolbar {
@@ -1038,7 +1038,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .quote-msg {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #9aa0b0;
   font-variant-numeric: tabular-nums;
 }
@@ -1053,30 +1053,30 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .group {
-  padding: 9px 0 6px;
+  padding: 6px 0 3px;
   border-top: 1px solid #f0f1f6;
 }
 
 .group:first-child {
   border-top: 0;
-  padding-top: 2px;
+  padding-top: 0;
 }
 
 .group-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
 .group-id {
   position: relative;
-  flex: 1 1 150px;
-  max-width: 230px;
-  min-width: 130px;
+  flex: 1 1 120px;
+  max-width: 220px;
+  min-width: 110px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
 }
 
 .suggest {
@@ -1152,31 +1152,31 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .group-stats {
   display: flex;
   align-items: baseline;
-  gap: 16px;
+  gap: 11px;
   margin-left: auto;
 }
 
 .stat {
   display: flex;
   align-items: baseline;
-  gap: 5px;
+  gap: 4px;
   white-space: nowrap;
 }
 
 .stat-label {
-  font-size: 12px;
+  font-size: 11.5px;
   color: #9aa0b0;
 }
 
 .stat-value {
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #1f2430;
   font-variant-numeric: tabular-nums;
 }
 
 .stat-pct {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   opacity: 0.85;
 }
@@ -1190,12 +1190,12 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .trades {
   display: flex;
   flex-direction: column;
-  margin-top: 6px;
+  margin-top: 2px;
 }
 
 .trade {
-  padding: 5px 6px;
-  border-radius: 9px;
+  padding: 2px 4px;
+  border-radius: 8px;
   transition: background 0.15s;
 }
 
@@ -1206,26 +1206,26 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .trade-main {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 
 .side-toggle {
   flex: none;
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 7px;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 6px;
   background: #f1f3f8;
 }
 
 .side-btn {
   border: 0;
   background: transparent;
-  padding: 2px 5px;
+  padding: 1px 4px;
   border-radius: 5px;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
   line-height: 1.5;
   color: #959cae;
@@ -1255,13 +1255,13 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .diff-box {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   margin-left: auto;
-  min-height: 26px;
+  min-height: 22px;
 }
 
 .diff-num {
-  font-size: 14px;
+  font-size: 13.5px;
 }
 
 .meta-btn {
@@ -1271,10 +1271,10 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   max-width: 150px;
   border: 0;
   background: transparent;
-  padding: 3px 6px;
+  padding: 2px 5px;
   border-radius: 6px;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 11px;
   color: #a0a7b8;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1296,14 +1296,14 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 .icon-btn {
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: 20px;
+  height: 20px;
   padding: 0;
   border: 0;
   border-radius: 6px;
   background: transparent;
   color: #c2c8d6;
-  font-size: 17px;
+  font-size: 15px;
   line-height: 1;
   cursor: pointer;
   opacity: 0;
@@ -1362,8 +1362,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .cell-input :deep(.el-input__wrapper) {
-  padding: 2px 9px;
-  border-radius: 8px;
+  padding: 1px 8px;
+  border-radius: 7px;
   background: #f5f6fa;
   box-shadow: none;
   transition: box-shadow 0.15s, background 0.15s;
@@ -1379,7 +1379,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .cell-input :deep(.el-input__inner) {
-  height: 30px;
+  height: 26px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   color: #2b3142;
 }
@@ -1399,17 +1400,17 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 .code-input :deep(.el-input__inner) {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: 0.3px;
 }
 
 .cell-number {
   flex: none;
-  width: 96px;
+  width: 90px;
 }
 
 .cell-number :deep(.el-input__wrapper) {
-  padding: 2px 5px 2px 8px;
+  padding: 1px 4px 1px 7px;
 }
 
 .cell-number :deep(.el-input__suffix-inner > :last-child) {
@@ -1426,8 +1427,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
-  height: 12px;
+  width: 15px;
+  height: 10px;
   padding: 0;
   border: 0;
   border-radius: 4px;
@@ -1447,12 +1448,17 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   cursor: default;
 }
 
+.spin-btn svg {
+  width: 7px;
+  height: 7px;
+}
+
 .cell-number :deep(.el-input__prefix-inner > :last-child) {
-  margin-right: 4px;
+  margin-right: 3px;
 }
 
 .in-prefix {
-  font-size: 11.5px;
+  font-size: 11px;
   color: #9aa0b0;
   line-height: 1;
 }
@@ -1486,11 +1492,11 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .cell-qty {
-  width: 112px;
+  width: 106px;
 }
 
 .cell-qty :deep(.el-input__inner) {
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .meta-field :deep(.time-pick .el-input__wrapper),
@@ -1519,10 +1525,10 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
+  gap: 3px;
+  padding: 2px 8px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1556,13 +1562,13 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   justify-content: center;
   gap: 4px;
   width: 100%;
-  margin-top: 6px;
-  padding: 7px 0;
+  margin-top: 3px;
+  padding: 4px 0;
   border: 1px dashed #dfe3ee;
-  border-radius: 9px;
+  border-radius: 8px;
   background: transparent;
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #7b8194;
   cursor: pointer;
@@ -1583,21 +1589,21 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .summary {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 6px;
   flex-wrap: wrap;
-  margin-top: 4px;
-  padding-top: 10px;
+  margin-top: 2px;
+  padding-top: 5px;
   border-top: 1px solid #f0f1f6;
 }
 
 .summary-label {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #7b8194;
 }
 
 .summary-value {
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 800;
 }
 
@@ -1610,20 +1616,20 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 .summary-hint {
   margin-left: auto;
-  font-size: 12px;
+  font-size: 11.5px;
   color: #a6acbb;
 }
 
 @media (max-width: 640px) {
-  .page { padding: 10px 8px 18px; }
-  .panel { padding: 8px 9px 6px; border-radius: 12px; }
-  .group { padding: 8px 0 5px; }
-  .group-id { flex: 1 1 110px; min-width: 110px; }
-  .group-stats { margin-left: 0; gap: 9px; }
-  .stat-label { font-size: 11.5px; }
-  .stat-value { font-size: 13.5px; }
-  .stat-pct { font-size: 11px; }
-  .trade-main { row-gap: 6px; }
-  .meta-btn { max-width: 110px; }
+  .page { padding: 8px 8px 14px; }
+  .panel { padding: 5px 8px 4px; border-radius: 11px; }
+  .group { padding: 5px 0 3px; }
+  .group-id { flex: 1 1 100px; min-width: 100px; }
+  .group-stats { margin-left: 0; gap: 8px; }
+  .stat-label { font-size: 11px; }
+  .stat-value { font-size: 13px; }
+  .stat-pct { font-size: 10.5px; }
+  .trade-main { row-gap: 4px; }
+  .meta-btn { max-width: 100px; }
 }
 </style>
