@@ -4,6 +4,26 @@ use tauri::{
     AppHandle, Manager, Runtime, WindowEvent,
 };
 
+#[cfg(target_os = "macos")]
+fn hide_traffic_lights<R: Runtime>(window: &tauri::WebviewWindow<R>) {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Bool};
+    if let Ok(ptr) = window.ns_window() {
+        let ns_window = ptr as *mut AnyObject;
+        if !ns_window.is_null() {
+            unsafe {
+                // 0 = 关闭, 1 = 最小化, 2 = 缩放
+                for kind in 0..=2usize {
+                    let button: *mut AnyObject = msg_send![ns_window, standardWindowButton: kind];
+                    if !button.is_null() {
+                        let _: () = msg_send![button, setHidden: Bool::YES];
+                    }
+                }
+            }
+        }
+    }
+}
+
 fn toggle_main_window<R: Runtime>(app: &AppHandle<R>) {
     if let Some(window) = app.get_webview_window("main") {
         match window.is_visible() {
@@ -48,6 +68,11 @@ pub fn run() {
                 tray = tray.icon(icon.clone());
             }
             tray.build(app)?;
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(target_os = "macos")]
+                hide_traffic_lights(&window);
+                let _ = window;
+            }
             Ok(())
         })
         .on_window_event(|window, event| {

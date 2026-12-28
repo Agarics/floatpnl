@@ -450,6 +450,12 @@ onMounted(async () => {
   } catch { /* 查询/设置失败不影响页面使用 */ }
 })
 
+async function hideToTray() {
+  try {
+    await getCurrentWindow().close()
+  } catch { /* 忽略 */ }
+}
+
 async function togglePin() {
   const next = !pinned.value
   try {
@@ -550,6 +556,14 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }">
     <section class="panel" data-tauri-drag-region>
       <div class="toolbar" data-tauri-drag-region>
+        <button
+          v-if="isDesktop"
+          type="button"
+          class="tool-icon close-btn tip tip-down"
+          data-tip="隐藏到托盘"
+          aria-label="隐藏到托盘"
+          @click="hideToTray"
+        >×</button>
         <span v-if="isDesktop" class="app-title" data-tauri-drag-region>浮盈</span>
         <div class="toolbar-right">
           <button
@@ -899,6 +913,27 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 .page.is-desktop .toolbar button {
   cursor: pointer;
+}
+
+.close-btn {
+  font-size: 16px;
+  line-height: 1;
+  color: #9aa0b0;
+}
+
+.close-btn:hover:not(:disabled) {
+  color: #b42318;
+  border-color: #fecdca;
+  background: #fee4e2;
+}
+
+.toolbar > .tip::after {
+  left: 0;
+  transform: none;
+}
+
+.close-btn + .app-title {
+  margin-left: 2px;
 }
 
 .tip {
