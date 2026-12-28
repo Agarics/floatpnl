@@ -496,12 +496,6 @@ function onDragPointerEnd(e: PointerEvent) {
   window.removeEventListener('pointercancel', onDragPointerEnd)
 }
 
-async function hideToTray() {
-  try {
-    await getCurrentWindow().close()
-  } catch { /* 忽略 */ }
-}
-
 async function togglePin() {
   const next = !pinned.value
   try {
@@ -602,15 +596,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }" @pointerdown="onDragPointerDown">
     <section class="panel" data-drag-region>
       <div class="toolbar" data-drag-region>
-        <button
-          v-if="isDesktop"
-          type="button"
-          class="tool-icon close-btn tip tip-down"
-          data-tip="隐藏到托盘"
-          aria-label="隐藏到托盘"
-          @click="hideToTray"
-        >×</button>
-        <span v-if="isDesktop" class="app-title" data-drag-region>浮盈</span>
         <div class="toolbar-right">
           <button
             type="button"
@@ -937,49 +922,12 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   gap: 6px;
 }
 
-.app-title {
-  display: none;
-}
-
-.page.is-desktop .app-title {
-  display: inline-flex;
-  align-items: center;
-  margin-right: auto;
-  font-size: 12.5px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: #8a90a0;
-  user-select: none;
-  pointer-events: none;
-}
-
 .page.is-desktop .toolbar {
   cursor: grab;
 }
 
 .page.is-desktop .toolbar button {
   cursor: pointer;
-}
-
-.close-btn {
-  font-size: 16px;
-  line-height: 1;
-  color: #9aa0b0;
-}
-
-.close-btn:hover:not(:disabled) {
-  color: #b42318;
-  border-color: #fecdca;
-  background: #fee4e2;
-}
-
-.toolbar > .tip::after {
-  left: 0;
-  transform: none;
-}
-
-.close-btn + .app-title {
-  margin-left: 2px;
 }
 
 .tip {
