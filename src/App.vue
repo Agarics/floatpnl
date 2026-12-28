@@ -432,6 +432,8 @@ function toggleMeta(id: number) {
 // ---- 窗口置顶（仅桌面端显示按钮；偏好记忆到 localStorage） ----
 const isDesktop = isTauri()
 const isMacDesktop = isDesktop && /Mac/i.test(navigator.userAgent)
+// 桌面端禁用 WebView 原生右键菜单（避免出现 Reload）
+if (isDesktop) window.addEventListener('contextmenu', e => e.preventDefault())
 const pinned = ref(false)
 // 默认只看每笔明细；点工具栏 Σ 才展开每组累计与底部合计
 const showTotals = ref(false)
