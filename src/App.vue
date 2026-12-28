@@ -561,11 +561,17 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
           >Σ</button>
           <span v-if="loadState === 'error'" class="quote-msg err" data-tauri-drag-region>行情更新失败</span>
           <span
+            v-else-if="!autoOn"
+            class="quote-msg"
+            data-tauri-drag-region
+            title="非交易时段，不自动刷新；可点刷新手动更新"
+          >休市</span>
+          <span
             v-else-if="quoteClock"
             class="quote-msg"
             data-tauri-drag-region
-            :title="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新'"
-          >{{ quoteClock }} · {{ autoOn ? '自动' : '休市' }}</span>
+            title="交易时段，每秒自动刷新"
+          >{{ quoteClock }} · 自动</span>
           <button
             type="button"
             class="tool-icon tip tip-down"
