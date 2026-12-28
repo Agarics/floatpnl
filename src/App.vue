@@ -546,8 +546,9 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 <template>
   <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }">
-    <section class="panel">
+    <section class="panel" data-tauri-drag-region>
       <div class="toolbar" data-tauri-drag-region>
+        <span v-if="isDesktop" class="app-title" data-tauri-drag-region>浮盈</span>
         <div class="toolbar-right">
           <button
             type="button"
@@ -598,7 +599,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
       <div v-if="groups.length" class="groups">
         <section v-for="(g, gi) in groups" :key="g.id" class="group">
-          <div class="group-head">
+          <div class="group-head" data-tauri-drag-region>
             <div class="group-id">
               <el-tooltip
                 :content="g.code.trim()"
@@ -680,7 +681,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
           <div v-if="g.trades.length" class="trades">
             <div v-for="(t, ti) in g.trades" :key="t.id" class="trade">
-              <div class="trade-main">
+              <div class="trade-main" data-tauri-drag-region>
                 <button
                   type="button"
                   class="meta-btn"
@@ -866,6 +867,30 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+
+.app-title {
+  display: none;
+}
+
+.page.is-desktop .app-title {
+  display: inline-flex;
+  align-items: center;
+  margin-right: auto;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  color: #8a90a0;
+  user-select: none;
+  pointer-events: none;
+}
+
+.page.is-desktop .toolbar {
+  cursor: grab;
+}
+
+.page.is-desktop .toolbar button {
+  cursor: pointer;
 }
 
 .tip {
