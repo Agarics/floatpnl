@@ -1551,9 +1551,10 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .no-trades {
-  padding: 8px 6px 4px;
+  padding: 4px 6px 2px;
+  text-align: right;
   color: #a6acbb;
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
 .add-code-row {
