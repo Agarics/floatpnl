@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest'
+import { isTradingTime, normalizeCode, parseSmartboxHint, parseTencentResponse } from './quotes'
+
+describe('normalizeCode', () => {
+  it('6 位数字自动识别沪 / 深 / 北交所', () => {
+    expect(normalizeCode('512480')).toBe('sh512480')
+    expect(normalizeCode('600519')).toBe('sh600519')
+    expect(normalizeCode('000001')).toBe('sz000001')
+    expect(normalizeCode('159915')).toBe('sz159915')
+    expect(normalizeCode('300750')).toBe('sz300750')
+    expect(normalizeCode('830799')).toBe('bj830799')
+    expect(normalizeCode('920001')).toBe('bj920001')
+  })
+
+  it('5 位数字视为港股，支持显式前缀与大小写、空格', () => {
+    expect(normalizeCode('00700')).toBe('hk00700')
+    expect(normalizeCode('SH512480')).toBe('sh512480')
+    expect(normalizeCode(' hk00700 ')).toBe('hk00700')
+    expect(normalizeCode('sz 159915')).toBe('sz159915')
+    expect(normalizeCode('bj830799')).toBe('bj830799')
+  })
+
+  it('非法输入返回 null', () => {
+    expect(normalizeCode('')).toBeNull()
+    expect(normalizeCode('abc')).toBeNull()
+    expect(normalizeCode('5124')).toBeNull()
+    expect(normalizeCode('sh51248')).toBeNull()
+  })
+})
+
+describe('isTradingTime（北京时间，2026-12-28 为周一）', () => {
+  const at = (h: number, m: number, dayOffset = 0) => new Date(Date.UTC(2026, 11, 28 + dayOffset, h - 8, m))
+  const cn = ['sh512480']
+  const hk = ['hk00700']
+
+  it('A股：上午 09:15–11:30、下午 13:00–15:00', () => {
+    expect(isTradingTime(cn, at(9, 14))).toBe(false)
+    expect(isTradingTime(cn, at(9, 15))).toBe(true)
+    expect(isTradingTime(cn, at(11, 29))).toBe(true)
+    expect(isTradingTime(cn, at(11, 30))).toBe(false)
+    expect(isTradingTime(cn, at(12, 30))).toBe(false)
+    expect(isTradingTime(cn, at(13, 0))).toBe(true)
+    expect(isTradingTime(cn, at(14, 59))).toBe(true)
+    expect(isTradingTime(cn, at(15, 0))).toBe(false)
+  })
+
+  it('港股：09:30–12:00、13:00–16:00', () => {
+    expect(isTradingTime(hk, at(9, 20))).toBe(false)
+    expect(isTradingTime(hk, at(9, 30))).toBe(true)
+    expect(isTradingTime(hk, at(15, 30))).toBe(true)
+    expect(isTradingTime(hk, at(16, 0))).toBe(false)
+  })
+
+  it('混合持仓：任一市场开市即算交易时段', () => {
+    expect(isTradingTime([...cn, ...hk], at(15, 30))).toBe(true)
+    expect(isTradingTime([...cn, ...hk], at(11, 45))).toBe(true) // 港股上午到 12:00
+    expect(isTradingTime([...cn, ...hk], at(12, 5))).toBe(false) // 两边都午休
+  })
+
+  it('周末与空列表不拉行情', () => {
+    expect(isTradingTime(cn, at(10, 0, 5))).toBe(false) // 周六
+    expect(isTradingTime(cn, at(10, 0, 6))).toBe(false) // 周日
+    expect(isTradingTime([], at(10, 0))).toBe(false)
+  })
+})
+
+describe('parseSmartboxHint', () => {
+  it('解析名称搜索返回，只保留支持的市场（沪/深/北/港）', () => {
+    const raw = 'sh~512480~半导体ETF国联安~bdtetfgla~ETF^sz~159813~半导体ETF鹏华~bdtetfph~ETF^us~nbxg.n~5g下一世代~5gxydlj~GP^hk~03193~南方中证5g~nfzz5g~GP^jj~008087~华夏中证5G联接C~hxzz~KJ';
+    expect(parseSmartboxHint(raw)).toEqual([
+      { code: '512480', market: 'sh', name: '半导体ETF国联安', type: 'ETF' },
+      { code: '159813', market: 'sz', name: '半导体ETF鹏华', type: 'ETF' },
+      { code: '03193', market: 'hk', name: '南方中证5g', type: 'GP' },
+    ]);
+  });
+
+  it('无匹配（N）或空串返回空数组', () => {
+    expect(parseSmartboxHint('N')).toEqual([]);
+    expect(parseSmartboxHint('')).toEqual([]);
+  });
+
+  it('返回的代码能被 normalizeCode 正确识别', () => {
+    const hits = parseSmartboxHint('sh~512480~半导体ETF国联安~bdtetfgla~ETF^hk~03193~南方中证5g~nfzz5g~GP');
+    expect(hits.map(h => normalizeCode(h.code))).toEqual(['sh512480', 'hk03193']);
+  });
+});
+
+describe('parseTencentResponse', () => {
+  const line = 'v_sh512480="1~半导体ETF国联安~512480~0.727~0.728~0.723~7302609~3773151~3529437~0.726~31518~0.725~82123~0.724~60578~0.723~75004~0.722~28843~0.727~1647~0.728~86823~0.729~101091~0.730~113416~0.731~66266~~20261228112248~-0.001~-0.14~0.734~0.714~0.727/7302609/527502276~";'
+
+  it('解析名称、现价、行情时间', () => {
+    expect(parseTencentResponse(line)).toEqual({
+      sh512480: { code: 'sh512480', name: '半导体ETF国联安', price: '0.727', prevClose: '0.728', time: '11:22:48' },
+    })
+  })
+
+  it('解析港股带斜杠的时间格式', () => {
+    const hk = 'v_hk00700="100~腾讯控股~00700~352.000~359.000~358.000~6355121.0~0~0~352.000~0~0~0~0~0~0~0~0~0~352.000~0~0~0~0~0~0~0~0~0~6355121.0~2026/12/28 11:07:39~-7.000~-1.95~359.000~351.200~352.000~";'
+    expect(parseTencentResponse(hk).hk00700).toEqual({
+      code: 'hk00700', name: '腾讯控股', price: '352.000', prevClose: '359.000', time: '11:07:39',
+    })
+  })
+
+  it('忽略无匹配、空串、零价和格式不完整的记录', () => {
+    expect(parseTencentResponse('v_pv_none_match="1";')).toEqual({})
+    expect(parseTencentResponse('v_sh999999="";')).toEqual({})
+    expect(parseTencentResponse('v_bj830799="62~艾融软件~830799~0.000~34.28~0.00";')).toEqual({})
+  })
+})

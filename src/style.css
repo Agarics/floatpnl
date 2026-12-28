@@ -1,0 +1,18 @@
+:root {
+  --el-color-primary: #4f46e5;
+  --el-color-primary-light-3: #817aee;
+  --el-color-primary-light-5: #a7a3f4;
+  --el-color-primary-light-7: #cdcbf8;
+  --el-color-primary-light-8: #e0defb;
+  --el-color-primary-light-9: #f0effd;
+  --el-color-primary-dark-2: #3f38b7;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: #303133;
+  background: linear-gradient(180deg, #f7f8fc 0%, #eef1f8 100%);
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "浮盈",
+  "version": "0.1.0",
+  "identifier": "com.floatpnl.app",
+  "build": {
+    "beforeDevCommand": "pnpm dev",
+    "devUrl": "http://localhost:5173",
+    "beforeBuildCommand": "pnpm build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "浮盈",
+        "width": 580,
+        "height": 420,
+        "resizable": false,
+        "center": true,
+        "backgroundColor": "#f7f8fc",
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self' https://smartbox.gtimg.cn; connect-src 'self' https://qt.gtimg.cn; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+      "devCsp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://smartbox.gtimg.cn; connect-src 'self' ws://localhost:5173 http://localhost:5173 https://qt.gtimg.cn; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app",
+      "dmg"
+    ],
+    "category": "Finance",
+    "shortDescription": "浮盈 · 盯盘浮窗",
+    "longDescription": "轻量桌面盯盘浮窗：按股票代码分组记录做T交易，实时拉取行情并计算每笔盈亏、每组累计与全部合计。",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    },
+    "copyright": "Copyright © 2026 zhenju.ding"
+  }
+}

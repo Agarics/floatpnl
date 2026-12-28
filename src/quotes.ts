@@ -1,0 +1,128 @@
+import axios from 'axios'
+
+const http = axios.create({ timeout: 8000 })
+
+export interface Quote {
+  code: string      // 规范代码，如 sh512480
+  name: string      // 证券简称
+  price: string     // 最新价（原始十进制字符串，保持精度）
+  prevClose: string // 昨收（用于计算今日涨跌；缺失时为空串）
+  time: string      // 行情时间 HH:mm:ss
+}
+
+// 用户输入的代码 → 腾讯行情代码；6 位数字自动判断沪/深/北，5 位数字按港股
+export function normalizeCode(input: string): string | null {
+  const s = input.trim().toLowerCase().replace(/\s+/g, '')
+  if (/^(sh|sz|bj)\d{6}$/.test(s) || /^hk\d{5}$/.test(s)) return s
+  if (/^\d{6}$/.test(s)) {
+    if (/^(4|8|92)/.test(s)) return 'bj' + s
+    if (/^[569]/.test(s)) return 'sh' + s
+    if (/^[0123]/.test(s)) return 'sz' + s
+  }
+  if (/^\d{5}$/.test(s)) return 'hk' + s
+  return null
+}
+
+function toClock(raw: string): string {
+  // A 股：20261228112248；港股：2026/12/28 11:07:39
+  if (/^\d{14}$/.test(raw)) return `${raw.slice(8, 10)}:${raw.slice(10, 12)}:${raw.slice(12, 14)}`
+  const m = /(\d{2}:\d{2}:\d{2})/.exec(raw)
+  return m ? m[1] : ''
+}
+
+// 解析腾讯行情返回：v_sh512480="1~名称~代码~现价~昨收~...~时间(30)~...~涨跌幅(32)~..."
+export function parseTencentResponse(text: string): Record<string, Quote> {
+  const out: Record<string, Quote> = {}
+  const re = /v_([a-z]{2}\d+)="([^"]*)"/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text))) {
+    const parts = m[2].split('~')
+    if (parts.length < 33) continue
+    const price = parts[3]
+    // 空串、'-'、0 均视为无行情（停牌 / 未找到）
+    if (!/^\d+(\.\d+)?$/.test(price) || /^0+(\.0+)?$/.test(price)) continue
+    const prev = parts[4]
+    const prevClose = /^\d+(\.\d+)?$/.test(prev) && !/^0+(\.0+)?$/.test(prev) ? prev : ''
+    out[m[1]] = {
+      code: m[1],
+      name: parts[1],
+      price,
+      prevClose,
+      time: toClock(parts[30]),
+    }
+  }
+  return out
+}
+
+// 是否处于交易时段（北京时间，周一至周五；不含节假日日历）：
+// A股/北交所 09:15–11:30、13:00–15:00；港股 09:30–12:00、13:00–16:00
+export function isTradingTime(codes: string[], now: Date = new Date()): boolean {
+  if (!codes.length) return false
+  const bj = new Date(now.getTime() + 8 * 3600 * 1000)
+  const day = bj.getUTCDay()
+  if (day === 0 || day === 6) return false
+  const mins = bj.getUTCHours() * 60 + bj.getUTCMinutes()
+  const hasCN = codes.some(c => !c.startsWith('hk'))
+  const hasHK = codes.some(c => c.startsWith('hk'))
+  const inSession = (a: number, b: number, c: number, d: number) => (mins >= a && mins < b) || (mins >= c && mins < d)
+  if (hasCN && inSession(9 * 60 + 15, 11 * 60 + 30, 13 * 60, 15 * 60)) return true
+  if (hasHK && inSession(9 * 60 + 30, 12 * 60, 13 * 60, 16 * 60)) return true
+  return false
+}
+
+export interface StockHit {
+  code: string    // 用于录入的代码，如 512480 / 00700（配合 normalizeCode 自动识别市场）
+  market: string  // sh / sz / bj / hk
+  name: string
+  type: string    // ETF / GP 等
+}
+
+const SEARCH_MARKETS = new Set(['sh', 'sz', 'bj', 'hk'])
+
+// 解析腾讯 smartbox：v_hint="sh~512480~半导体ETF国联安~bdtetfgla~ETF^sz~159813~...^..."
+export function parseSmartboxHint(raw: string): StockHit[] {
+  if (!raw || raw === 'N') return []
+  const out: StockHit[] = []
+  for (const item of raw.split('^')) {
+    const [market, code, name, , type] = item.split('~')
+    if (!market || !code || !name || !SEARCH_MARKETS.has(market)) continue
+    out.push({ code, market, name, type: type || '' })
+  }
+  return out
+}
+
+let searchSeq = 0
+
+// 按名称/关键字搜索证券。接口无 CORS，用 <script> 方式加载（结果写入全局 v_hint）
+export function searchStocks(query: string): Promise<StockHit[]> {
+  const q = query.trim()
+  if (!q) return Promise.resolve([])
+  const seq = ++searchSeq
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    const win = window as unknown as { v_hint?: string }
+    const finish = (fn: () => void) => {
+      clearTimeout(timer)
+      script.remove()
+      if (seq === searchSeq) delete win.v_hint
+      fn()
+    }
+    const timer = setTimeout(() => finish(() => reject(new Error('search timeout'))), 6000)
+    script.onload = () => {
+      const raw = win.v_hint
+      finish(() => resolve(seq === searchSeq ? parseSmartboxHint(typeof raw === 'string' ? raw : '') : []))
+    }
+    script.onerror = () => finish(() => reject(new Error('search failed')))
+    script.src = 'https://smartbox.gtimg.cn/s3/?v=2&t=all&q=' + encodeURIComponent(q)
+    document.head.appendChild(script)
+  })
+}
+
+export async function fetchQuotes(codes: string[]): Promise<Record<string, Quote>> {
+  if (!codes.length) return {}
+  // 腾讯接口返回 GBK 编码文本：按二进制取回再解码
+  const { data } = await http.get<ArrayBuffer>('https://qt.gtimg.cn/q=' + codes.join(','), {
+    responseType: 'arraybuffer',
+  })
+  return parseTencentResponse(new TextDecoder('gbk').decode(data))
+}

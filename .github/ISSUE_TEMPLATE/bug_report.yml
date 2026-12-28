@@ -1,0 +1,27 @@
+name: Bug 报告
+description: 报告一个可复现的问题
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 问题描述
+      description: 发生了什么？期望结果是什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 运行环境与版本
+      placeholder: 例如 macOS 15 / 桌面版 0.1.0；Windows / 网页版
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志或截图（可选，请勿包含真实持仓）
+      render: text
