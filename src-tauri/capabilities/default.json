@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口默认能力：核心窗口操作 + 置顶 / 自适应尺寸 / 拖拽；不授予任何插件或文件系统权限",
+  "description": "主窗口默认能力：核心窗口操作 + 置顶 / 自适应尺寸 / 拖动（位置与缩放）/ 关闭；不授予任何插件或文件系统权限",
   "windows": [
     "main"
   ],
@@ -10,7 +10,9 @@
     "core:window:allow-set-always-on-top",
     "core:window:allow-is-always-on-top",
     "core:window:allow-set-size",
-    "core:window:allow-start-dragging",
-    "core:window:allow-close"
+    "core:window:allow-close",
+    "core:window:allow-set-position",
+    "core:window:allow-outer-position",
+    "core:window:allow-scale-factor"
   ]
 }

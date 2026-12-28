@@ -19,7 +19,7 @@
         "resizable": false,
         "center": true,
         "backgroundColor": "#f7f8fc",
-        "titleBarStyle": "Transparent",
+        "titleBarStyle": "Overlay",
         "hiddenTitle": true
       }
     ],

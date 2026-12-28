@@ -2,7 +2,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useDebounceFn, useDocumentVisibility, useIntervalFn, useResizeObserver } from '@vueuse/core'
 import { isTauri } from '@tauri-apps/api/core'
-import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window'
+import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
 import { fetchQuotes, isTradingTime, normalizeCode, searchStocks, type Quote, type StockHit } from './quotes'
@@ -450,6 +450,52 @@ onMounted(async () => {
   } catch { /* 查询/设置失败不影响页面使用 */ }
 })
 
+// 桌面端自己实现窗口拖动：Tauri 内置 startDragging 依赖当前鼠标事件，在 WebView 异步调用时经常无效。
+// 用 pointer 事件记录屏幕坐标，再通过 setPosition 移动窗口，避免依赖原生标题栏。
+type DragState = { id: number; sx: number; sy: number; wx: number; wy: number; raf: number; tx: number; ty: number }
+let dragState: DragState | null = null
+
+async function onDragPointerDown(e: PointerEvent) {
+  if (!isDesktop || e.button !== 0 || dragState) return
+  const target = e.target as HTMLElement | null
+  if (!target || target.closest('button, a, input, textarea, select, .el-dropdown, .el-popper')) return
+  if (!target.closest('[data-drag-region]')) return
+  e.preventDefault()
+  try {
+    const win = getCurrentWindow()
+    const [pos, scale] = await Promise.all([win.outerPosition(), win.scaleFactor()])
+    dragState = {
+      id: e.pointerId, sx: e.screenX, sy: e.screenY,
+      wx: pos.x / scale, wy: pos.y / scale, raf: 0, tx: 0, ty: 0,
+    }
+    window.addEventListener('pointermove', onDragPointerMove)
+    window.addEventListener('pointerup', onDragPointerEnd)
+    window.addEventListener('pointercancel', onDragPointerEnd)
+  } catch { /* 忽略 */ }
+}
+
+function onDragPointerMove(e: PointerEvent) {
+  if (!dragState || e.pointerId !== dragState.id) return
+  dragState.tx = Math.round(dragState.wx + (e.screenX - dragState.sx))
+  dragState.ty = Math.round(dragState.wy + (e.screenY - dragState.sy))
+  if (dragState.raf) return
+  dragState.raf = requestAnimationFrame(async () => {
+    const st = dragState
+    if (!st) return
+    st.raf = 0
+    try { await getCurrentWindow().setPosition(new LogicalPosition(st.tx, st.ty)) } catch { /* 忽略 */ }
+  })
+}
+
+function onDragPointerEnd(e: PointerEvent) {
+  if (!dragState || e.pointerId !== dragState.id) return
+  if (dragState.raf) cancelAnimationFrame(dragState.raf)
+  dragState = null
+  window.removeEventListener('pointermove', onDragPointerMove)
+  window.removeEventListener('pointerup', onDragPointerEnd)
+  window.removeEventListener('pointercancel', onDragPointerEnd)
+}
+
 async function hideToTray() {
   try {
     await getCurrentWindow().close()
@@ -553,9 +599,9 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }">
-    <section class="panel" data-tauri-drag-region>
-      <div class="toolbar" data-tauri-drag-region>
+  <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }" @pointerdown="onDragPointerDown">
+    <section class="panel" data-drag-region>
+      <div class="toolbar" data-drag-region>
         <button
           v-if="isDesktop"
           type="button"
@@ -564,7 +610,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
           aria-label="隐藏到托盘"
           @click="hideToTray"
         >×</button>
-        <span v-if="isDesktop" class="app-title" data-tauri-drag-region>浮盈</span>
+        <span v-if="isDesktop" class="app-title" data-drag-region>浮盈</span>
         <div class="toolbar-right">
           <button
             type="button"
@@ -575,17 +621,17 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             :data-tip="showTotals ? '隐藏累计与合计' : '显示累计与合计'"
             @click="showTotals = !showTotals"
           >Σ</button>
-          <span v-if="loadState === 'error'" class="quote-msg err" data-tauri-drag-region>行情更新失败</span>
+          <span v-if="loadState === 'error'" class="quote-msg err" data-drag-region>行情更新失败</span>
           <span
             v-else-if="!autoOn"
             class="quote-msg"
-            data-tauri-drag-region
+            data-drag-region
             title="非交易时段，不自动刷新；可点刷新手动更新"
           >休市</span>
           <span
             v-else-if="quoteClock"
             class="quote-msg"
-            data-tauri-drag-region
+            data-drag-region
             title="交易时段，每秒自动刷新"
           >{{ quoteClock }} · 自动</span>
           <button
@@ -621,7 +667,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
       <div v-if="groups.length" class="groups">
         <section v-for="(g, gi) in groups" :key="g.id" class="group">
-          <div class="group-head" data-tauri-drag-region>
+          <div class="group-head" data-drag-region>
             <div class="group-id">
               <el-tooltip
                 :content="g.code.trim()"
@@ -703,7 +749,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
           <div v-if="g.trades.length" class="trades">
             <div v-for="(t, ti) in g.trades" :key="t.id" class="trade">
-              <div class="trade-main" data-tauri-drag-region>
+              <div class="trade-main" data-drag-region>
                 <button
                   type="button"
                   class="meta-btn"
