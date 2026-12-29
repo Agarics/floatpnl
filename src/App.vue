@@ -1143,17 +1143,19 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             {{ formatSigned(chartData.view.day!.pct, 2, true) }}%
           </span>
         </div>
-        <StockChart
-          v-if="chartMode === 'min' ? chartData.points.length : chartData.bars.length"
-          :mode="chartMode"
-          :points="chartData.points"
-          :bars="chartData.bars"
-          :prev-close="chartData.view.quote?.prevClose || ''"
-          :hk="isHkCode(chartData.raw)"
-        />
-        <div v-else-if="chartData.state === 'error'" class="intraday-empty">数据获取失败</div>
-        <div v-else-if="chartData.state === 'ok'" class="intraday-empty">暂无数据</div>
-        <div v-else class="intraday-empty">加载中…</div>
+        <div class="intraday-body">
+          <StockChart
+            v-if="chartMode === 'min' ? chartData.points.length : chartData.bars.length"
+            :mode="chartMode"
+            :points="chartData.points"
+            :bars="chartData.bars"
+            :prev-close="chartData.view.quote?.prevClose || ''"
+            :hk="isHkCode(chartData.raw)"
+          />
+          <div v-else-if="chartData.state === 'error'" class="intraday-empty">数据获取失败</div>
+          <div v-else-if="chartData.state === 'ok'" class="intraday-empty">暂无数据</div>
+          <div v-else class="intraday-empty">加载中…</div>
+        </div>
       </div>
     </div>
 
@@ -1925,9 +1927,15 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   padding: 0 5px;
 }
 
+.intraday-body {
+  height: 126px;
+}
+
 .intraday-empty {
-  padding: 18px 0 14px;
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
   color: #9aa0b0;
   font-size: 12px;
 }
