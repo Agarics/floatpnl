@@ -65,7 +65,8 @@ export function parseTencentResponse(text: string): Record<string, Quote> {
 }
 
 // 是否处于交易时段（北京时间，周一至周五；不含节假日日历）：
-// A股/北交所 09:15–11:30、13:00–15:30（15:05–15:30 为盘后固定价格交易）；港股 09:30–12:00、13:00–16:10（16:00–16:10 为收市竞价）
+// A股/北交所 09:15–11:30、13:00–15:00；港股 09:30–12:00、13:00–16:10（16:00–16:10 为收市竞价）
+// 盘后固定价格交易按收盘价成交，价格不变，无需轮询
 export function isTradingTime(codes: string[], now: Date = new Date()): boolean {
   if (!codes.length) return false
   const bj = new Date(now.getTime() + 8 * 3600 * 1000)
@@ -74,9 +75,9 @@ export function isTradingTime(codes: string[], now: Date = new Date()): boolean 
   const mins = bj.getUTCHours() * 60 + bj.getUTCMinutes()
   const hasCN = codes.some(c => !c.startsWith('hk'))
   const hasHK = codes.some(c => c.startsWith('hk'))
-  // 区间结束分钟仍保持轮询（含该分钟整分钟）：覆盖 11:30 收盘价延迟、A股盘后固定价格交易和港股收市竞价
+  // 区间结束分钟仍保持轮询（含该分钟整分钟）：抓整点后的最终收盘价；港股覆盖 16:00–16:10 收市竞价
   const inSession = (a: number, b: number, c: number, d: number) => (mins >= a && mins <= b) || (mins >= c && mins <= d)
-  if (hasCN && inSession(9 * 60 + 15, 11 * 60 + 30, 13 * 60, 15 * 60 + 30)) return true
+  if (hasCN && inSession(9 * 60 + 15, 11 * 60 + 30, 13 * 60, 15 * 60)) return true
   if (hasHK && inSession(9 * 60 + 30, 12 * 60, 13 * 60, 16 * 60 + 10)) return true
   return false
 }
