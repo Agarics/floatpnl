@@ -1865,7 +1865,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   .panel { padding: 5px 8px 4px; border-radius: 11px; }
   .group { padding: 5px 0 3px; }
   .group-id { flex: 1 1 100px; min-width: 100px; }
-  .group-stats { margin-left: 0; gap: 8px; }
+  .group-stats { gap: 8px; }
   .stat-label { font-size: 11px; }
   .stat-value { font-size: 13px; }
   .stat-pct { font-size: 10.5px; }
