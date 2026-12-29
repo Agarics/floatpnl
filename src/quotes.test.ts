@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aggregateYearly, isTradingTime, normalizeCode, parseKlineData, parseMinuteData, parseSmartboxHint, parseTencentResponse } from './quotes'
+import { aggregateYearly, isTradingTime, normalizeCode, parseKlineData, parseMarketOverview, parseMinuteData, parseSmartboxHint, parseTencentResponse } from './quotes'
 
 describe('normalizeCode', () => {
   it('6 位数字自动识别沪 / 深 / 北交所', () => {
@@ -148,5 +148,33 @@ describe('parseTencentResponse', () => {
     expect(parseTencentResponse('v_pv_none_match="1";')).toEqual({})
     expect(parseTencentResponse('v_sh999999="";')).toEqual({})
     expect(parseTencentResponse('v_bj830799="62~艾融软件~830799~0.000~34.28~0.00";')).toEqual({})
+  })
+})
+
+describe('parseMarketOverview', () => {
+  const mk = (code: string, rows: string[], z: string[]) => ({
+    data: { [code]: { data: [{ date: '20261229', data: rows }, { date: '20261228', data: [
+      '0930 1 1 100.00', '1000 1 1 400.00', '1500 1 1 900.00',
+    ] }], qt: { zhishu: z } } },
+  })
+
+  it('汇总两市当日成交额、上一日同一时间成交额差与涨跌家数', () => {
+    const sh = mk('sh000001', ['0930 1 1 100.00', '1000 1 1 300.00'], ['', '', '800', '50', '1200'])
+    const sz = mk('sz399001', ['0930 1 1 100.00', '1000 1 1 600.00'], ['', '', '1500', '60', '1400'])
+    expect(parseMarketOverview(sh, sz)).toEqual({
+      amount: '900',
+      prevAmount: '800', // 两市上一日 1000 时点均为 400
+      up: 2300,
+      flat: 110,
+      down: 2600,
+    })
+  })
+
+  it('缺少 zhishu、当日无成交或结构异常返回 null', () => {
+    const ok = mk('sh000001', ['0930 1 1 100'], ['', '', '1', '1', '1'])
+    expect(parseMarketOverview(null, ok)).toBeNull()
+    expect(parseMarketOverview(ok, mk('sz399001', [], ['', '', '1', '1', '1']))).toBeNull()
+    expect(parseMarketOverview(ok, mk('sz399001', ['0930 1 1 100'], []))).toBeNull()
+    expect(parseMarketOverview({}, {})).toBeNull()
   })
 })
