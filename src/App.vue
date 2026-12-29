@@ -956,6 +956,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
               </template>
               <div class="intraday">
                 <div class="intraday-head">
+                  <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
                   <span class="intraday-name">{{ groupViews[gi].quote?.name || g.code.trim() || '—' }}</span>
                   <span v-if="g.code.trim()" class="intraday-code">{{ normalizeCode(g.code) || g.code.trim() }}</span>
                   <span class="intraday-price num">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
@@ -974,7 +975,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                 <div v-else-if="chartState(g.code) === 'error'" class="intraday-empty">数据获取失败</div>
                 <div v-else-if="chartState(g.code) === 'ok'" class="intraday-empty">暂无数据</div>
                 <div v-else class="intraday-empty">加载中…</div>
-                <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
               </div>
             </el-popover>
 
@@ -1851,7 +1851,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 .intraday-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
   margin-bottom: 2px;
   min-width: 0;
@@ -1888,12 +1888,14 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .chart-tabs {
-  width: 100%;
-  margin-top: 1px;
+  flex: none;
+  margin-right: 2px;
+  --el-segmented-item-selected-bg-color: var(--el-color-primary);
 }
 
 .intraday :deep(.chart-tabs .el-segmented__item-label) {
-  font-size: 11.5px;
+  font-size: 11px;
+  padding: 0 5px;
 }
 
 .intraday-empty {
