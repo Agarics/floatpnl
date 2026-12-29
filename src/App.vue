@@ -889,20 +889,26 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
       </div>
 
       <div v-if="market" class="market-bar" data-drag-region>
-        <span class="market-item" title="沪深两市当日累计成交额">
-          <span class="stat-label">当日成交</span>
-          <span class="stat-value num">{{ marketYi ? formatDecimal(marketYi, 0) : '—' }}亿</span>
-        </span>
-        <span v-if="marketDiff" class="market-item" title="较上一交易日同一时间成交额差（放量为正）">
-          <span class="stat-label">较上日</span>
-          <span class="stat-value num" :class="trendOf(marketDiff)">{{ formatSigned(marketDiff!, 0) }}亿</span>
-        </span>
-        <span class="market-item" :title="`沪深两市：上涨 ${market.up} · 平盘 ${market.flat} · 下跌 ${market.down}`">
-          <span class="stat-label">涨跌家数</span>
-          <span class="stat-value num up">{{ market.up }}</span>
-          <span class="market-sep">/</span>
-          <span class="stat-value num down">{{ market.down }}</span>
-        </span>
+        <el-tooltip content="沪深两市当日累计成交额" placement="bottom" :show-after="200">
+          <span class="market-item">
+            <span class="stat-label">当日成交</span>
+            <span class="stat-value num">{{ marketYi ? formatDecimal(marketYi, 0) : '—' }}亿</span>
+          </span>
+        </el-tooltip>
+        <el-tooltip v-if="marketDiff" content="较上一交易日同一时间成交额差（放量为正）" placement="bottom" :show-after="200">
+          <span class="market-item">
+            <span class="stat-label">较上日</span>
+            <span class="stat-value num" :class="trendOf(marketDiff)">{{ formatSigned(marketDiff!, 0) }}亿</span>
+          </span>
+        </el-tooltip>
+        <el-tooltip :content="`沪深两市：上涨 ${market.up} · 平盘 ${market.flat} · 下跌 ${market.down}`" placement="bottom" :show-after="200">
+          <span class="market-item">
+            <span class="stat-label">涨跌家数</span>
+            <span class="stat-value num up">{{ market.up }}</span>
+            <span class="market-sep">/</span>
+            <span class="stat-value num down">{{ market.down }}</span>
+          </span>
+        </el-tooltip>
       </div>
 
       <div v-if="groups.length" class="groups">
@@ -953,23 +959,28 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                   <span class="stat-label">现价</span>
                   <span class="stat-value">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
                 </div>
-                <div
+                <el-tooltip
                   v-if="groupViews[gi].day"
-                  class="stat"
-                  :title="`今日涨跌（相对昨收 ${formatPrice(groupViews[gi].quote!.prevClose)}）：涨跌额 ${formatSigned(groupViews[gi].day!.diff, 6)}，涨跌幅 ${formatSigned(groupViews[gi].day!.pct, 2, true)}%`"
+                  :content="`今日涨跌（相对昨收 ${formatPrice(groupViews[gi].quote!.prevClose)}）：涨跌额 ${formatSigned(groupViews[gi].day!.diff, 6)}，涨跌幅 ${formatSigned(groupViews[gi].day!.pct, 2, true)}%`"
+                  placement="top"
+                  :show-after="200"
                 >
-                  <span class="stat-label">今日</span>
-                  <span class="stat-value num" :class="trendOf(groupViews[gi].day!.pct)">
-                    {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
-                  </span>
-                </div>
-                <div v-if="showTotals" class="stat" title="累计盈亏金额 = Σ(卖出金额 − 买入金额)；累计收益率 = 累计金额 ÷ Σ 买入金额">
-                  <span class="stat-label">累计</span>
-                  <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
-                    {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
-                    <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
-                  </span>
-                </div>
+                  <div class="stat">
+                    <span class="stat-label">今日</span>
+                    <span class="stat-value num" :class="trendOf(groupViews[gi].day!.pct)">
+                      {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
+                    </span>
+                  </div>
+                </el-tooltip>
+                <el-tooltip v-if="showTotals" content="累计盈亏金额 = Σ(卖出金额 − 买入金额)；累计收益率 = 累计金额 ÷ Σ 买入金额" placement="top" :show-after="200">
+                  <div class="stat">
+                    <span class="stat-label">累计</span>
+                    <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
+                      {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
+                      <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
+                    </span>
+                  </div>
+                </el-tooltip>
               </div>
 
             <el-dropdown trigger="click" placement="bottom-end" @command="cmd => onGroupCommand(g, cmd)">
