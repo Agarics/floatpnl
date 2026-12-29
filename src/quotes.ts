@@ -1,4 +1,5 @@
 import axios from 'axios'
+import Decimal from 'decimal.js'
 
 const http = axios.create({ timeout: 8000 })
 
@@ -233,4 +234,68 @@ export async function fetchQuotes(codes: string[]): Promise<Record<string, Quote
     responseType: 'arraybuffer',
   })
   return parseTencentResponse(new TextDecoder('gbk').decode(data))
+}
+
+export interface MarketOverview {
+  amount: string          // 当日两市累计成交额（元）
+  prevAmount: string | null // 上一交易日同一时间两市累计成交额（元）
+  up: number
+  flat: number
+  down: number
+}
+
+interface IndexDay {
+  amount: string
+  prevAmount: string | null
+  up: number
+  flat: number
+  down: number
+}
+
+// 腾讯 5 日分时：data[code].data = [{ data: ["HHMM 价 累计量 累计额", ...] }, ...]（首日今日，次日上一交易日）
+// qt.zhishu = ['', '', 上涨, 平盘, 下跌, ...]
+function parseIndexDay(json: unknown, code: string): IndexDay | null {
+  const node = (json as { data?: Record<string, { data?: unknown; qt?: { zhishu?: unknown } }> } | null)?.data?.[code]
+  if (!node) return null
+  const days = Array.isArray(node.data) ? node.data as { data?: unknown }[] : []
+  const rows = (raw: unknown): [string, string][] => {
+    if (!Array.isArray(raw)) return []
+    const out: [string, string][] = []
+    for (const r of raw) {
+      if (typeof r !== 'string') continue
+      const [t, , , amount] = r.split(' ')
+      if (/^\d{4}$/.test(t ?? '') && /^\d+(\.\d+)?$/.test(amount ?? '')) out.push([t!, amount!])
+    }
+    return out
+  }
+  const today = rows(days[0]?.data)
+  if (!today.length) return null
+  const [time, amount] = today[today.length - 1]
+  const prev = rows(days[1]?.data).filter(([t]) => t <= time)
+  const z = node.qt?.zhishu
+  const [up, flat, down] = Array.isArray(z) ? z.slice(2, 5).map(Number) : []
+  if (![up, flat, down].every(n => Number.isFinite(n))) return null
+  return { amount, prevAmount: prev.length ? prev[prev.length - 1][1] : null, up: up!, flat: flat!, down: down! }
+}
+
+export function parseMarketOverview(sh: unknown, sz: unknown): MarketOverview | null {
+  const a = parseIndexDay(sh, 'sh000001')
+  const b = parseIndexDay(sz, 'sz399001')
+  if (!a || !b) return null
+  return {
+    amount: new Decimal(a.amount).plus(b.amount).toFixed(),
+    prevAmount: a.prevAmount && b.prevAmount ? new Decimal(a.prevAmount).plus(b.prevAmount).toFixed() : null,
+    up: a.up + b.up,
+    flat: a.flat + b.flat,
+    down: a.down + b.down,
+  }
+}
+
+export async function fetchMarketOverview(): Promise<MarketOverview | null> {
+  const url = 'https://web.ifzq.gtimg.cn/appstock/app/day/query'
+  const [sh, sz] = await Promise.all([
+    http.get(url, { params: { code: 'sh000001' } }),
+    http.get(url, { params: { code: 'sz399001' } }),
+  ])
+  return parseMarketOverview(sh.data, sz.data)
 }

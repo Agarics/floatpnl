@@ -4,8 +4,8 @@ import { useDebounceFn, useDocumentVisibility, useIntervalFn, useResizeObserver 
 import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
 import Decimal from 'decimal.js'
-import { calcDayChange, calcTrade, convertQtyValue, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
-import { fetchIntraday, fetchKline, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type ChartPeriod, type KlineBar, type MinutePoint, type Quote, type StockHit } from './quotes'
+import { calcDayChange, calcTrade, convertQtyValue, formatDecimal, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
+import { fetchIntraday, fetchKline, fetchMarketOverview, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type ChartPeriod, type KlineBar, type MarketOverview, type MinutePoint, type Quote, type StockHit } from './quotes'
 import StockChart from './StockChart.vue'
 import { archiveOldTrades, localDate, shiftDate, type HistoryTrade } from './history'
 import { initDb, saveGroups, saveHistory } from './db'
@@ -227,12 +227,30 @@ const autoOn = ref(isTradingTime(watching.value))
 
 let reqSeq = 0
 
+// 沪深两市概览：当日成交额、较上一交易日同一时间差、涨跌家数
+const market = ref<MarketOverview | null>(null)
+let marketSeq = 0
+async function refreshMarket() {
+  const seq = ++marketSeq
+  try {
+    const m = await fetchMarketOverview()
+    if (seq === marketSeq) market.value = m
+  } catch { /* 概览失败不影响行情 */ }
+}
+const marketYi = computed(() => (market.value ? new Decimal(market.value.amount).div(1e8) : null))
+const marketDiff = computed(() => {
+  const m = market.value
+  return m?.prevAmount ? new Decimal(m.amount).minus(m.prevAmount).div(1e8) : null
+})
+
 async function refreshQuotes() {
   const codes = watching.value
   const seq = ++reqSeq
+  const marketReq = refreshMarket()
   if (!codes.length) {
     quotes.value = {}
     loadState.value = 'idle'
+    await marketReq
     return
   }
   if (loadState.value !== 'ok') loadState.value = 'loading'
@@ -245,6 +263,7 @@ async function refreshQuotes() {
     if (seq !== reqSeq) return
     loadState.value = 'error'
   }
+  await marketReq
 }
 
 async function manualRefresh() {
@@ -616,6 +635,13 @@ const chartModes: { label: string; value: ChartPeriod }[] = [
   { label: '年线', value: 'year' },
 ]
 const isHkCode = (code: string) => normalizeCode(code)?.startsWith('hk') ?? false
+// 浮层不撑大窗口：限制在视口内，必要时向上平移覆盖内容
+const chartPopperOptions = {
+  modifiers: [
+    { name: 'flip', options: { fallbackPlacements: [] } },
+    { name: 'preventOverflow', options: { boundary: 'viewport', rootBoundary: 'viewport', altAxis: true, tether: true, padding: 4 } },
+  ],
+}
 const chartKey = (norm: string, mode: ChartPeriod) => `${norm}:${mode}`
 const chartEntryOf = (code: string, mode: ChartPeriod = chartMode.value) => {
   const n = normalizeCode(code)
@@ -675,7 +701,7 @@ function fitWindow() {
     const maxH = Math.max(240, (window.screen.availHeight || 900) - 80)
     const baseH = Math.ceil(el.getBoundingClientRect().height) + 1
     // 名称联想预留下拉空间；历史弹窗至少撑到能完整显示
-    const extra = (suggestForId.value && suggestions.value.length ? 236 : 0) + (chartOpen.value ? 286 : 0)
+    const extra = suggestForId.value && suggestions.value.length ? 236 : 0
     const h = Math.min(
       historyVisible.value ? Math.max(baseH, 400) : baseH + extra,
       maxH,
@@ -689,7 +715,7 @@ function fitWindow() {
 }
 
 useResizeObserver(pageEl, fitWindow)
-watch([suggestForId, suggestions, historyVisible, chartOpen], fitWindow)
+watch([suggestForId, suggestions, historyVisible], fitWindow)
 onMounted(fitWindow)
 
 // 价格/数量用纯文本输入：保留原始字符串（尾随 0、长小数不丢），只保留数字与小数点
@@ -817,6 +843,23 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
         </div>
       </div>
 
+      <div v-if="market" class="market-bar" data-drag-region>
+        <span class="market-item" title="沪深两市当日累计成交额">
+          <span class="stat-label">当日成交</span>
+          <span class="stat-value num">{{ marketYi ? formatDecimal(marketYi, 0) : '—' }}亿</span>
+        </span>
+        <span v-if="marketDiff" class="market-item" title="较上一交易日同一时间成交额差（放量为正）">
+          <span class="stat-label">较上日</span>
+          <span class="stat-value num" :class="trendOf(marketDiff)">{{ formatSigned(marketDiff!, 0) }}亿</span>
+        </span>
+        <span class="market-item" :title="`沪深两市：上涨 ${market.up} · 平盘 ${market.flat} · 下跌 ${market.down}`">
+          <span class="stat-label">涨跌家数</span>
+          <span class="stat-value num up">{{ market.up }}</span>
+          <span class="market-sep">/</span>
+          <span class="stat-value num down">{{ market.down }}</span>
+        </span>
+      </div>
+
       <div v-if="groups.length" class="groups">
         <section v-for="(g, gi) in groups" :key="g.id" class="group">
           <div class="group-head" data-drag-region>
@@ -863,9 +906,10 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             <el-popover
               trigger="hover"
               placement="bottom"
-              :width="340"
+              :width="330"
               :show-after="220"
               :hide-after="120"
+              :popper-options="chartPopperOptions"
               popper-class="intraday-pop"
               @show="onChartShow(g.code)"
               @hide="onChartHide(g.code)"
@@ -904,7 +948,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                     {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
                   </span>
                 </div>
-                <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
                 <StockChart
                   v-if="chartMode === 'min' ? chartPoints(g.code).length : chartBars(g.code).length"
                   :mode="chartMode"
@@ -916,6 +959,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                 <div v-else-if="chartState(g.code) === 'error'" class="intraday-empty">数据获取失败</div>
                 <div v-else-if="chartState(g.code) === 'ok'" class="intraday-empty">暂无数据</div>
                 <div v-else class="intraday-empty">加载中…</div>
+                <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
               </div>
             </el-popover>
 
@@ -1136,6 +1180,28 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   max-width: 860px;
   margin: 0 auto;
   padding: 24px 14px 32px;
+}
+
+.market-bar {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 1px 0 4px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid #f0f1f6;
+}
+
+.market-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.market-sep {
+  font-size: 11px;
+  color: #9aa0b0;
 }
 
 /* 桌面浮窗：内容贴边，macOS 顶栏叠加时给红绿灯让位 */
@@ -1805,7 +1871,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   display: flex;
   align-items: baseline;
   gap: 5px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
   min-width: 0;
 }
 
@@ -1841,7 +1907,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
 .chart-tabs {
   width: 100%;
-  margin-bottom: 4px;
+  margin-top: 1px;
 }
 
 .intraday :deep(.chart-tabs .el-segmented__item-label) {
@@ -1849,7 +1915,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .intraday-empty {
-  padding: 26px 0 22px;
+  padding: 18px 0 14px;
   text-align: center;
   color: #9aa0b0;
   font-size: 12px;
