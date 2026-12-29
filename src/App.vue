@@ -275,10 +275,12 @@ if (!watching.value.length) archiveOld()
 const visibility = useDocumentVisibility()
 watch(visibility, v => {
   if (v !== 'visible') return
+  now.value = new Date()
   autoOn.value = isTradingTime(watching.value)
   if (autoOn.value) refreshQuotes()
 })
 useIntervalFn(() => {
+  now.value = new Date()
   if (visibility.value !== 'visible') return
   // 跨天：切换今日并归档旧交易
   const d = localDate()
@@ -290,10 +292,11 @@ useIntervalFn(() => {
   if (autoOn.value) refreshQuotes()
 }, REFRESH_MS, { immediate: true })
 
-// 行情时间取最新一条
-const quoteClock = computed(() => {
-  const times = Object.values(quotes.value).map(q => q.time).filter(Boolean).sort()
-  return times[times.length - 1] || ''
+// 顶部展示本机当前时间（每秒走字）
+const now = ref(new Date())
+const clock = computed(() => {
+  const d = now.value
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`
 })
 
 const HINTS: Record<QuoteState, string> = {
@@ -712,17 +715,11 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
           >Σ</button>
           <span v-if="loadState === 'error'" class="quote-msg err" data-drag-region>行情更新失败</span>
           <span
-            v-else-if="!autoOn"
+            v-else
             class="quote-msg"
             data-drag-region
-            title="非交易时段，不自动刷新；可点刷新手动更新"
-          >休市</span>
-          <span
-            v-else-if="quoteClock"
-            class="quote-msg"
-            data-drag-region
-            title="交易时段，每秒自动刷新"
-          >{{ quoteClock }} · 自动</span>
+            :title="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'"
+          >{{ clock }} · {{ autoOn ? '自动' : '休市' }}</span>
           <button
             type="button"
             class="tool-icon tip tip-down"
