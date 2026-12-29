@@ -6,9 +6,11 @@ import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
 import { fetchQuotes, isTradingTime, normalizeCode, searchStocks, type Quote, type StockHit } from './quotes'
+import { archiveOldTrades, localDate, shiftDate, type HistoryTrade } from './history'
 
 interface Trade {
   id: number
+  date: string        // 交易日期 YYYY-MM-DD；主页面只展示当天，跨天自动归档
   baseSide: Side      // 基准腿方向（手动填价格与数量）
   basePrice: string   // 基准腿价格
   qty: string         // 基准腿输入值：数量（份/股）或金额（元），由 qtyMode 决定
@@ -47,6 +49,8 @@ const OLD_KEY = 'calc-tool-trades-v1'
 const KEY_V2 = 'calc-tool-holdings-v2'
 const LEGACY_KEY = 'rise-fall-baseline-v1'
 const LEGACY_CODES: Record<string, string> = { '半': '512480', '5G': '515050' }
+const HISTORY_KEY = 'calc-tool-history-v1'
+const today = ref(localDate())
 const REFRESH_MS = 1000
 
 let nextId = 1
@@ -62,7 +66,7 @@ function nowHHMM(): string {
 
 function makeTrade(partial: Partial<Trade> = {}): Trade {
   return {
-    id: uid(), baseSide: 'buy', basePrice: '', qty: '1', qtyMode: 'qty',
+    id: uid(), date: localDate(), baseSide: 'buy', basePrice: '', qty: '1', qtyMode: 'qty',
     time: nowHHMM(), note: '',
     ...partial,
   }
@@ -70,8 +74,8 @@ function makeTrade(partial: Partial<Trade> = {}): Trade {
 
 const persist = (list: Group[]) => JSON.stringify(list.map(g => ({
   code: g.code,
-  trades: g.trades.map(({ baseSide, basePrice, qty, qtyMode, time, note }) => ({
-    baseSide, basePrice, qty, qtyMode, time, note,
+  trades: g.trades.map(({ date, baseSide, basePrice, qty, qtyMode, time, note }) => ({
+    date, baseSide, basePrice, qty, qtyMode, time, note,
   })),
 })))
 
@@ -92,7 +96,7 @@ function fromPairs(pairs: { code: string; baseSide: Side; basePrice: string }[])
       g = { id: uid(), code: p.code, trades: [] }
       map.set(k, g)
     }
-    g.trades.push(makeTrade({ baseSide: p.baseSide, basePrice: p.basePrice }))
+    g.trades.push(makeTrade({ date: shiftDate(-1), baseSide: p.baseSide, basePrice: p.basePrice }))
   }
   return [...map.values()]
 }
@@ -107,6 +111,8 @@ function loadGroups(): Group[] {
           const trades: Trade[] = Array.isArray(g.trades) ? g.trades.map((t: Record<string, unknown>): Trade => {
             return {
               id: uid(),
+              // 旧版本没有日期字段：归到昨天，启动后自动归档
+              date: typeof t.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(t.date) ? t.date : shiftDate(-1),
               baseSide: asSide(t.baseSide, 'buy'),
               basePrice: String(t.basePrice ?? ''),
               qty: typeof t.qty === 'string' ? t.qty : '1',
@@ -174,6 +180,38 @@ watch(groups, v => {
   } catch { /* 隐私模式等场景下忽略 */ }
 }, { deep: true })
 
+function loadHistory(): HistoryTrade[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    const arr = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(arr)) return []
+    return arr.map((h: Record<string, unknown>) => ({
+      date: String(h.date ?? ''),
+      code: String(h.code ?? ''),
+      name: String(h.name ?? ''),
+      baseSide: asSide(h.baseSide, 'buy'),
+      basePrice: String(h.basePrice ?? ''),
+      qty: typeof h.qty === 'string' ? h.qty : '1',
+      qtyMode: h.qtyMode === 'amount' ? 'amount' as const : 'qty' as const,
+      time: String(h.time ?? ''),
+      note: String(h.note ?? ''),
+      price: String(h.price ?? ''),
+    }))
+  } catch {
+    return []
+  }
+}
+
+const history = ref<HistoryTrade[]>(loadHistory())
+watch(history, v => {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(v))
+  } catch { /* 忽略 */ }
+}, { deep: true })
+
+// 主页面只展示当天的交易
+const todayTrades = (g: Group) => g.trades.filter(t => t.date === today.value)
+
 // ---- 实时行情 ----
 const quotes = ref<Record<string, Quote>>({})
 const loadState = ref<'idle' | 'loading' | 'ok' | 'error'>('idle')
@@ -226,8 +264,14 @@ watch(codesKey, () => {
   debouncedRefresh()
 })
 
+// 行情首次返回（或失败）后再归档旧交易，便于用昨收/最新价做历史快照
+watch(loadState, s => {
+  if (s === 'ok' || s === 'error') archiveOld()
+})
+
 // 首屏拉一次；之后仅交易时段且页面可见时每 1 秒轮询；组件卸载后 useIntervalFn 自动清理
 refreshQuotes()
+if (!watching.value.length) archiveOld()
 const visibility = useDocumentVisibility()
 watch(visibility, v => {
   if (v !== 'visible') return
@@ -236,6 +280,12 @@ watch(visibility, v => {
 })
 useIntervalFn(() => {
   if (visibility.value !== 'visible') return
+  // 跨天：切换今日并归档旧交易
+  const d = localDate()
+  if (d !== today.value) {
+    today.value = d
+    archiveOld()
+  }
   autoOn.value = isTradingTime(watching.value)
   if (autoOn.value) refreshQuotes()
 }, REFRESH_MS, { immediate: true })
@@ -272,8 +322,9 @@ function tradeView(t: Trade, qstate: QuoteState, quote: Quote | null): TradeView
 const groupViews = computed<GroupView[]>(() => groups.value.map(g => {
   const { qstate, quote } = resolveQuote(g.code)
   const day = quote?.prevClose ? calcDayChange(quote.price, quote.prevClose) : null
-  const tv = g.trades.map(t => tradeView(t, qstate, quote))
-  const ok = tv.map((v, i) => ({ v, t: g.trades[i] })).filter(x => x.v.kind === 'ok')
+  const visible = todayTrades(g)
+  const tv = visible.map(t => tradeView(t, qstate, quote))
+  const ok = tv.map((v, i) => ({ v, t: visible[i] })).filter(x => x.v.kind === 'ok')
   // 累计盈亏金额 = Σ(卖出金额 − 买入金额)
   const subtotal = ok.length ? ok.reduce((sum, x) => sum.plus(x.v.amount!), new Decimal(0)) : null
   // 累计收益率 = 累计金额 ÷ Σ 买入金额
@@ -299,7 +350,43 @@ const totals = computed<{ cur: 'CNY' | 'HKD'; sum: Decimal }[]>(() => {
   return (['CNY', 'HKD'] as const).filter(c => buckets[c].any).map(c => ({ cur: c, sum: buckets[c].sum }))
 })
 
-const tradeCount = computed(() => groups.value.reduce((n, g) => n + g.trades.length, 0))
+const tradeCount = computed(() => groups.value.reduce((n, g) => n + todayTrades(g).length, 0))
+
+// 把早于今天的交易移入历史（分组代码保留；历史记录保存归档时的参考价）
+function archiveOld() {
+  const res = archiveOldTrades(
+    groups.value,
+    today.value,
+    code => { const n = normalizeCode(code); return n ? quotes.value[n] : undefined },
+    code => { const n = normalizeCode(code); return n ? quotes.value[n]?.name ?? '' : '' },
+  )
+  if (!res.archived.length) return
+  groups.value = res.groups
+  history.value = [...res.archived, ...history.value]
+}
+
+// ---- 历史交易记录 ----
+const historyVisible = ref(false)
+const historyCount = computed(() => history.value.length)
+const historyGroups = computed(() => {
+  const map = new Map<string, { date: string; total: Decimal | null; cost: Decimal; items: { trade: HistoryTrade; result: ReturnType<typeof calcTrade> | null }[] }>()
+  for (const h of history.value) {
+    let g = map.get(h.date)
+    if (!g) {
+      g = { date: h.date, total: null, cost: new Decimal(0), items: [] }
+      map.set(h.date, g)
+    }
+    const result = h.price ? calcTrade(h.basePrice, h.baseSide, h.price, h.qty, h.qtyMode) : null
+    g.items.push({ trade: h, result })
+    if (result?.kind === 'ok') {
+      g.total = (g.total ?? new Decimal(0)).plus(result.amount)
+      g.cost = g.cost.plus(result.cost)
+    }
+  }
+  return [...map.values()]
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map(g => ({ ...g, pct: g.total && !g.cost.isZero() ? g.total.div(g.cost).times(100) : null }))
+})
 
 const hintOf = (gv: GroupView) => HINTS[gv.qstate]
 const isErrHint = (gv: GroupView) => gv.qstate === 'badcode' || gv.qstate === 'notfound' || gv.qstate === 'error'
@@ -517,9 +604,13 @@ function fitWindow() {
   fitRaf = requestAnimationFrame(async () => {
     const el = pageEl.value
     if (!el) return
-    const extra = suggestForId.value && suggestions.value.length ? 236 : 0
     const maxH = Math.max(240, (window.screen.availHeight || 900) - 80)
-    const h = Math.min(Math.ceil(el.getBoundingClientRect().height) + 1 + extra, maxH)
+    const baseH = Math.ceil(el.getBoundingClientRect().height) + 1
+    // 名称联想预留下拉空间；历史弹窗至少撑到能完整显示
+    const h = Math.min(
+      historyVisible.value ? Math.max(baseH, 400) : baseH + (suggestForId.value && suggestions.value.length ? 236 : 0),
+      maxH,
+    )
     if (Math.abs(h - lastFitH) < 1) return
     lastFitH = h
     try {
@@ -529,7 +620,7 @@ function fitWindow() {
 }
 
 useResizeObserver(pageEl, fitWindow)
-watch([suggestForId, suggestions], fitWindow)
+watch([suggestForId, suggestions, historyVisible], fitWindow)
 onMounted(fitWindow)
 
 // 价格/数量用纯文本输入：保留原始字符串（尾随 0、长小数不丢），只保留数字与小数点
@@ -597,6 +688,19 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
     <section class="panel" data-drag-region>
       <div class="toolbar" data-drag-region>
         <div class="toolbar-right">
+          <button
+            type="button"
+            class="tool-icon tip tip-down"
+            :data-tip="historyCount ? `历史记录 · ${historyCount} 笔` : '历史记录'"
+            aria-label="历史交易记录"
+            @click="historyVisible = true"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 12a9 9 0 1 0 2.6-6.3" />
+              <polyline points="3 4 3 9 8 9" />
+              <polyline points="12 7.5 12 12 15 14" />
+            </svg>
+          </button>
           <button
             type="button"
             class="tool-icon sum-btn tip tip-down"
@@ -732,8 +836,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             </el-dropdown>
           </div>
 
-          <div v-if="g.trades.length" class="trades">
-            <div v-for="(t, ti) in g.trades" :key="t.id" class="trade">
+          <div v-if="todayTrades(g).length" class="trades">
+            <div v-for="(t, ti) in todayTrades(g)" :key="t.id" class="trade">
               <div class="trade-main" data-drag-region>
                 <button
                   type="button"
@@ -877,6 +981,44 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
         <span class="summary-hint">{{ groups.length }} 个代码 · {{ tradeCount }} 笔</span>
       </div>
     </section>
+
+    <el-dialog v-model="historyVisible" title="历史交易记录" width="min(490px, 92vw)" align-center append-to-body class="history-dialog">
+      <div v-if="!historyGroups.length" class="history-empty">暂无历史记录</div>
+      <div v-else class="history-list">
+        <section v-for="hg in historyGroups" :key="hg.date" class="history-day">
+          <header class="history-day-head">
+            <span class="history-date">{{ hg.date }}</span>
+            <span class="history-total">
+              合计
+              <b class="num" :class="trendOf(hg.total)">{{ hg.total ? formatSigned(hg.total, 6) : '—' }}</b>
+              <b v-if="hg.pct" class="num" :class="trendOf(hg.pct)">({{ formatSigned(hg.pct, 2, true) }}%)</b>
+            </span>
+          </header>
+          <div v-for="(it, idx) in hg.items" :key="idx" class="history-item">
+            <div class="history-line">
+              <span class="history-time">{{ it.trade.time || '--:--' }}</span>
+              <span class="history-name">{{ it.trade.name || it.trade.code }}</span>
+              <span v-if="it.trade.name" class="history-code">{{ it.trade.code }}</span>
+              <span class="history-side" :class="it.trade.baseSide === 'buy' ? 'buy' : 'sell'">
+                {{ it.trade.baseSide === 'buy' ? '买入' : '卖出' }} {{ it.trade.basePrice }}
+              </span>
+              <span class="history-qty">{{ it.trade.qtyMode === 'amount' ? '额' : '量' }} {{ it.trade.qty }}</span>
+              <span class="history-pnl num" :class="trendOf(it.result?.kind === 'ok' ? it.result.amount : null)">
+                {{ it.result?.kind === 'ok' ? formatSigned(it.result.amount, 6) : '—' }}
+              </span>
+              <span v-if="it.result?.kind === 'ok'" class="pill" :class="trendOf(it.result.amount)">
+                {{ formatSigned(it.result.pct, 2, true) }}%
+              </span>
+            </div>
+            <div v-if="it.trade.note || it.trade.price" class="history-sub">
+              <template v-if="it.trade.note">{{ it.trade.note }}</template>
+              <template v-if="it.trade.note && it.trade.price"> · </template>
+              <template v-if="it.trade.price">归档价 {{ formatPrice(it.trade.price) }}</template>
+            </div>
+          </div>
+        </section>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -1548,6 +1690,106 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   color: #a6acbb;
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+.history-empty {
+  padding: 22px 0;
+  text-align: center;
+  color: #9aa0b0;
+  font-size: 13px;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 250px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.history-day {
+  border: 1px solid #f0f1f6;
+  border-radius: 10px;
+  padding: 7px 10px 4px;
+}
+
+.history-day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.history-date {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2430;
+}
+
+.history-total {
+  font-size: 11.5px;
+  color: #7b8194;
+}
+
+.history-item {
+  padding: 5px 0;
+  border-top: 1px solid #f5f6fa;
+}
+
+.history-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+
+.history-time {
+  color: #9aa0b0;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.history-name {
+  font-weight: 700;
+  color: #1f2430;
+}
+
+.history-code {
+  color: #9aa0b0;
+  font-size: 11px;
+}
+
+.history-side {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.history-side.buy { color: #b42318; }
+.history-side.sell { color: #067647; }
+
+.history-qty {
+  font-size: 11.5px;
+  color: #7b8194;
+}
+
+.history-pnl {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.history-line .pill {
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.history-sub {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #a6acbb;
 }
 
 .no-trades {

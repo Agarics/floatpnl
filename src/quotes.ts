@@ -8,6 +8,7 @@ export interface Quote {
   price: string     // 最新价（原始十进制字符串，保持精度）
   prevClose: string // 昨收（用于计算今日涨跌；缺失时为空串）
   time: string      // 行情时间 HH:mm:ss
+  day: string       // 行情日期 YYYY-MM-DD（用于归档时判断价格所属交易日）
 }
 
 // 用户输入的代码 → 腾讯行情代码；6 位数字自动判断沪/深/北，5 位数字按港股
@@ -30,6 +31,13 @@ function toClock(raw: string): string {
   return m ? m[1] : ''
 }
 
+function toDay(raw: string): string {
+  // A 股：20261228112248；港股：2026/12/28 11:07:39
+  if (/^\d{14}$/.test(raw)) return `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`
+  const m = /^(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(raw.trim())
+  return m ? `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}` : ''
+}
+
 // 解析腾讯行情返回：v_sh512480="1~名称~代码~现价~昨收~...~时间(30)~...~涨跌幅(32)~..."
 export function parseTencentResponse(text: string): Record<string, Quote> {
   const out: Record<string, Quote> = {}
@@ -49,6 +57,7 @@ export function parseTencentResponse(text: string): Record<string, Quote> {
       price,
       prevClose,
       time: toClock(parts[30]),
+      day: toDay(parts[30]),
     }
   }
   return out

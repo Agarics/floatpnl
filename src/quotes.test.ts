@@ -90,14 +90,14 @@ describe('parseTencentResponse', () => {
 
   it('解析名称、现价、行情时间', () => {
     expect(parseTencentResponse(line)).toEqual({
-      sh512480: { code: 'sh512480', name: '半导体ETF国联安', price: '0.727', prevClose: '0.728', time: '11:22:48' },
+      sh512480: { code: 'sh512480', name: '半导体ETF国联安', price: '0.727', prevClose: '0.728', time: '11:22:48', day: '2026-12-28' },
     })
   })
 
   it('解析港股带斜杠的时间格式', () => {
     const hk = 'v_hk00700="100~腾讯控股~00700~352.000~359.000~358.000~6355121.0~0~0~352.000~0~0~0~0~0~0~0~0~0~352.000~0~0~0~0~0~0~0~0~0~6355121.0~2026/12/28 11:07:39~-7.000~-1.95~359.000~351.200~352.000~";'
     expect(parseTencentResponse(hk).hk00700).toEqual({
-      code: 'hk00700', name: '腾讯控股', price: '352.000', prevClose: '359.000', time: '11:07:39',
+      code: 'hk00700', name: '腾讯控股', price: '352.000', prevClose: '359.000', time: '11:07:39', day: '2026-12-28',
     })
   })
 
