@@ -74,7 +74,8 @@ export function isTradingTime(codes: string[], now: Date = new Date()): boolean 
   const mins = bj.getUTCHours() * 60 + bj.getUTCMinutes()
   const hasCN = codes.some(c => !c.startsWith('hk'))
   const hasHK = codes.some(c => c.startsWith('hk'))
-  const inSession = (a: number, b: number, c: number, d: number) => (mins >= a && mins < b) || (mins >= c && mins < d)
+  // 收盘后多轮询 1 分钟：腾讯行情在 11:30 / 15:00 整点后才给出最终收盘价，否则休市期间会停在收盘前一笔
+  const inSession = (a: number, b: number, c: number, d: number) => (mins >= a && mins <= b) || (mins >= c && mins <= d)
   if (hasCN && inSession(9 * 60 + 15, 11 * 60 + 30, 13 * 60, 15 * 60)) return true
   if (hasHK && inSession(9 * 60 + 30, 12 * 60, 13 * 60, 16 * 60)) return true
   return false

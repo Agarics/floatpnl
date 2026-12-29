@@ -33,22 +33,25 @@ describe('isTradingTime（北京时间，2026-12-28 为周一）', () => {
   const cn = ['sh512480']
   const hk = ['hk00700']
 
-  it('A股：上午 09:15–11:30、下午 13:00–15:00', () => {
+  it('A股：上午 09:15–11:30、下午 13:00–15:00，收盘后保留 1 分钟抓最终价', () => {
     expect(isTradingTime(cn, at(9, 14))).toBe(false)
     expect(isTradingTime(cn, at(9, 15))).toBe(true)
     expect(isTradingTime(cn, at(11, 29))).toBe(true)
-    expect(isTradingTime(cn, at(11, 30))).toBe(false)
+    expect(isTradingTime(cn, at(11, 30))).toBe(true)
+    expect(isTradingTime(cn, at(11, 31))).toBe(false)
     expect(isTradingTime(cn, at(12, 30))).toBe(false)
     expect(isTradingTime(cn, at(13, 0))).toBe(true)
     expect(isTradingTime(cn, at(14, 59))).toBe(true)
-    expect(isTradingTime(cn, at(15, 0))).toBe(false)
+    expect(isTradingTime(cn, at(15, 0))).toBe(true)
+    expect(isTradingTime(cn, at(15, 1))).toBe(false)
   })
 
-  it('港股：09:30–12:00、13:00–16:00', () => {
+  it('港股：09:30–12:00、13:00–16:00，收盘后保留 1 分钟抓最终价', () => {
     expect(isTradingTime(hk, at(9, 20))).toBe(false)
     expect(isTradingTime(hk, at(9, 30))).toBe(true)
     expect(isTradingTime(hk, at(15, 30))).toBe(true)
-    expect(isTradingTime(hk, at(16, 0))).toBe(false)
+    expect(isTradingTime(hk, at(16, 0))).toBe(true)
+    expect(isTradingTime(hk, at(16, 1))).toBe(false)
   })
 
   it('混合持仓：任一市场开市即算交易时段', () => {
