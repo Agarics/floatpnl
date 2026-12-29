@@ -126,4 +126,15 @@ describe('createStore', () => {
     expect(stripIds(res.groups)).toEqual(stripIds(sampleGroups()))
     expect(res.history).toEqual(sampleHistory())
   })
+
+  it.skipIf(!sqliteMod)('readGroups 读取已保存的分组与交易并分配唯一 id', async () => {
+    const { exec } = makeExec()
+    const store = createStore(exec)
+    await store.init(() => ({ groups: [], history: [] }))
+    await store.saveGroups(sampleGroups())
+    const groups = await store.readGroups()
+    expect(stripIds(groups)).toEqual(stripIds(sampleGroups()))
+    const ids = groups.flatMap(g => [g.id, ...g.trades.map(t => t.id)])
+    expect(new Set(ids).size).toBe(ids.length)
+  })
 })

@@ -200,4 +200,31 @@ onBeforeUnmount(() => {
   color: #9aa0b0;
   font-size: 13px;
 }
+
+/* 从状态栏面板打开时使用深色样式 */
+:global(html.is-panel-view) .hw-page {
+  background: transparent;
+}
+
+:global(html.is-panel-view) .hw-panel {
+  background: linear-gradient(180deg, #414145 0%, #2f2f33 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  border-radius: 16px;
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.65);
+}
+
+:global(html.is-panel-view) .hw-title {
+  color: #f3f4f6;
+}
+
+:global(html.is-panel-view) .hw-count,
+:global(html.is-panel-view) .hw-close,
+:global(html.is-panel-view) .history-empty {
+  color: #a9adba;
+}
+
+:global(html.is-panel-view) .hw-close:hover {
+  color: #ff9a92;
+  background: rgba(240, 68, 56, 0.22);
+}
 </style>

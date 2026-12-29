@@ -223,4 +223,25 @@ const trendOf = (d: Decimal | null | undefined) => (!d ? '' : d.gt(0) ? 'up' : d
 .pill.up { color: #b42318; background: #fee4e2; }
 .pill.down { color: #067647; background: #d1fadf; }
 .pill.flat { color: #475467; background: #f2f4f7; }
+
+/* 从状态栏面板打开时使用深色样式 */
+:global(html.is-panel-view) .history-day { border-color: rgba(255, 255, 255, 0.09); }
+:global(html.is-panel-view) .history-date { color: #f3f4f6; }
+:global(html.is-panel-view) .history-total { color: #a9adba; }
+:global(html.is-panel-view) .history-item { border-top-color: rgba(255, 255, 255, 0.07); }
+:global(html.is-panel-view) .history-time,
+:global(html.is-panel-view) .history-code { color: #a9adba; }
+:global(html.is-panel-view) .history-name { color: #f3f4f6; }
+:global(html.is-panel-view) .history-side.buy { color: #ff9a92; }
+:global(html.is-panel-view) .history-side.sell { color: #5ee0a8; }
+:global(html.is-panel-view) .history-meta { color: #a9adba; }
+:global(html.is-panel-view) .history-meta > span + span::before { color: #6f7480; }
+:global(html.is-panel-view) .history-del { color: #8f93a0; }
+:global(html.is-panel-view) .history-del:hover { color: #ff9a92; background: rgba(240, 68, 56, 0.22); }
+:global(html.is-panel-view) .up { color: #ff7b70; }
+:global(html.is-panel-view) .down { color: #45d69a; }
+:global(html.is-panel-view) .flat { color: #b4b8c4; }
+:global(html.is-panel-view) .pill.up { color: #ff9a92; background: rgba(240, 68, 56, 0.24); }
+:global(html.is-panel-view) .pill.down { color: #5ee0a8; background: rgba(18, 183, 106, 0.22); }
+:global(html.is-panel-view) .pill.flat { color: #c4c8d2; background: rgba(255, 255, 255, 0.1); }
 </style>

@@ -31,6 +31,69 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
+/* 状态栏面板窗口透明（圆角深色面板由页面自身绘制） */
+html.is-panel-view,
+html.is-panel-view body {
+  background: transparent;
+}
+
+/* 图表浮窗透明（圆角卡片由页面自身绘制） */
+html.is-chart-view,
+html.is-chart-view body {
+  background: transparent;
+}
+
+/* 暗色窗口（状态栏面板 / 从面板打开的历史窗口）：Element Plus 暗色变量 + 品牌紫 */
+html.is-panel-view.dark {
+  --el-color-primary: #8b84f7;
+  --el-color-primary-light-3: #6d68b7;
+  --el-color-primary-light-5: #57538f;
+  --el-color-primary-light-7: #403d6c;
+  --el-color-primary-light-8: #353258;
+  --el-color-primary-light-9: #2a2848;
+  --el-color-primary-dark-2: #a49efa;
+  --el-bg-color: #2f2f33;
+  --el-bg-color-overlay: #36363b;
+  --el-fill-color-blank: #36363b;
+  --el-text-color-primary: #f0f1f4;
+  --el-text-color-regular: #dcdee5;
+  --el-text-color-secondary: #a9adba;
+  --el-text-color-placeholder: #8f93a0;
+  --el-border-color: rgba(255, 255, 255, 0.18);
+  --el-border-color-light: rgba(255, 255, 255, 0.12);
+  --el-border-color-lighter: rgba(255, 255, 255, 0.09);
+  --el-border-color-extra-light: rgba(255, 255, 255, 0.06);
+  --el-dropdown-menuItem-hover-fill: rgba(255, 255, 255, 0.08);
+  --el-dropdown-menuItem-hover-color: #fff;
+  --el-datepicker-bg-color: #36363b;
+  --el-datepicker-border-color: rgba(255, 255, 255, 0.12);
+  --el-box-shadow-light: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+/* 暗色窗口内浮层统一深色（提示气泡、下拉菜单、时间选择器） */
+html.is-panel-view .el-popper.is-dark {
+  color: #f0f1f4;
+  background: #3b3b40;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+html.is-panel-view .el-popper.is-dark > .el-popper__arrow::before {
+  background: #3b3b40;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+html.is-panel-view .el-popper:not(.is-dark) {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* 网页端图表 el-popover：去掉自带背景/内边距，由图表卡片自己绘制 */
+.chart-popover.el-popover.el-popper {
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
 .history-dialog {
   border-radius: 14px;
   padding: 6px 4px;

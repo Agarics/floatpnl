@@ -1,17 +1,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useDebounceFn, useDocumentVisibility, useIntervalFn, useResizeObserver } from '@vueuse/core'
-import { isTauri } from '@tauri-apps/api/core'
-import { emit, listen } from '@tauri-apps/api/event'
-import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window'
+import { invoke, isTauri } from '@tauri-apps/api/core'
+import { emit, emitTo, listen } from '@tauri-apps/api/event'
+import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
+import type { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatDecimal, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
-import { fetchIntraday, fetchKline, fetchMarketOverview, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type ChartPeriod, type KlineBar, type MarketOverview, type MinutePoint, type Quote, type StockHit } from './quotes'
-import StockChart from './StockChart.vue'
+import { fetchMarketOverview, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type MarketOverview, type Quote, type StockHit } from './quotes'
 import { onDragPointerDown } from './windowDrag'
 import HistoryList from './HistoryList.vue'
+import ChartPanel from './ChartPanel.vue'
+import type { ChartPayload } from './chartTypes'
 import { archiveOldTrades, localDate, parseHistoryList, shiftDate, type HistoryTrade } from './history'
-import { initDb, readHistory, saveGroups, saveHistory } from './db'
+import { initDb, readGroups, readHistory, saveGroups, saveHistory } from './db'
+import { computeWindowFit } from './windowFit'
 import { bumpNextId, type Group, type Trade } from './db/mapping'
 
 type QuoteState = 'ok' | 'empty' | 'loading' | 'badcode' | 'notfound' | 'error'
@@ -170,15 +173,29 @@ function loadHistory(): HistoryTrade[] {
 
 const history = ref<HistoryTrade[]>([])
 
+// 浮窗 / 状态栏面板两个窗口共享同一份数据：保存后通知另一窗口重读
+const windowLabel = isTauri() ? getCurrentWindow().label : ''
+let syncing = false
+let syncTimer = 0
+function notifyDataChanged() {
+  if (!isTauri() || syncing) return
+  clearTimeout(syncTimer)
+  syncTimer = window.setTimeout(() => {
+    emit('data-changed', windowLabel).catch(() => {})
+  }, 120)
+}
+
 watch(groups, v => {
-  if (!storageReady.value) return
+  if (!storageReady.value || syncing) return
   if (dbOk) saveGroups(v).catch(() => {})
   else try { localStorage.setItem(KEY, persist(v)) } catch { /* 隐私模式等场景下忽略 */ }
+  notifyDataChanged()
 }, { deep: true })
 watch(history, v => {
-  if (!storageReady.value) return
+  if (!storageReady.value || syncing) return
   if (dbOk) saveHistory(v).catch(() => {})
   else try { localStorage.setItem(HISTORY_KEY, JSON.stringify(v)) } catch { /* 忽略 */ }
+  notifyDataChanged()
 }, { deep: true })
 
 onMounted(async () => {
@@ -382,6 +399,7 @@ function archiveOld() {
 const historyVisible = ref(false)
 const historyCount = computed(() => history.value.length)
 let unlistenHistory: (() => void) | null = null
+let unlistenData: (() => void) | null = null
 
 async function openHistory() {
   if (!isDesktop) {
@@ -397,7 +415,7 @@ async function openHistory() {
       return
     }
     new WebviewWindow('history', {
-      url: 'index.html?view=history',
+      url: `index.html?view=history${panelMode.value ? '&theme=dark' : ''}`,
       title: '历史交易记录 · 浮盈',
       width: 520,
       height: 560,
@@ -439,11 +457,33 @@ onMounted(async () => {
         history.value = loadHistory()
       }
     })
+    // 浮窗与状态栏面板互相同步：另一窗口保存后重读数据库
+    unlistenData = await listen<string>('data-changed', async e => {
+      if (e.payload === windowLabel) return
+      syncing = true
+      try {
+        if (dbOk) {
+          const [g, h] = await Promise.all([readGroups(), readHistory()])
+          groups.value = g
+          history.value = h
+        } else {
+          groups.value = loadGroups()
+          history.value = loadHistory()
+        }
+        nextId = bumpNextId(nextId, groups.value)
+        await nextTick()
+      } catch { /* 忽略 */ } finally {
+        syncing = false
+      }
+      refreshQuotes()
+    })
   } catch { /* 忽略 */ }
 })
 
 onBeforeUnmount(() => {
   unlistenHistory?.()
+  unlistenData?.()
+  clearTimeout(syncTimer)
   historyDialogRo?.disconnect()
 })
 
@@ -586,6 +626,14 @@ const pinned = ref(false)
 const showTotals = ref(false)
 const PIN_KEY = 'floatpnl-pin-v1'
 
+// 状态栏面板是独立窗口（label = panel）：点击托盘图标从菜单栏下方弹出，失焦自动收起；与浮窗共存
+const panelMode = ref(isTauri() && getCurrentWindow().label === 'panel')
+
+function onPagePointerDown(e: PointerEvent) {
+  if (panelMode.value) return
+  onDragPointerDown(e)
+}
+
 onMounted(async () => {
   if (!isDesktop) return
   try {
@@ -607,103 +655,252 @@ async function togglePin() {
 }
 
 function hideWindow() {
-  getCurrentWindow().hide().catch(() => {})
+  if (chartOpen.value) {
+    cancelChartHide()
+    hideChartWindow()
+  }
+  if (panelMode.value) {
+    getCurrentWindow().hide().catch(() => {})
+    return
+  }
+  // 隐藏主窗口时同步托盘菜单文案（显示主窗口 / 隐藏主窗口）
+  invoke('hide_main_window').catch(() => { getCurrentWindow().hide().catch(() => {}) })
 }
 
-// ---- 图表浮层（分时 / 日线 / 周线 / 年线，ECharts 绘制） ----
-interface ChartEntry { state: 'loading' | 'ok' | 'error'; at: number; points: MinutePoint[]; bars: KlineBar[] }
-const charts = ref<Record<string, ChartEntry>>({})
+// ---- 分时 / 日 / 周 / 年图表：桌面端独立浮窗，网页端 el-popover，交互延迟保持一致 ----
+const CHART_SHOW_DELAY = 180
+const CHART_HIDE_DELAY = 300
 const chartOpen = ref<string | null>(null)
-const chartMode = ref<ChartPeriod>('min')
-const chartModes: { label: string; value: ChartPeriod }[] = [
-  { label: '分时', value: 'min' },
-  { label: '日线', value: 'day' },
-  { label: '周线', value: 'week' },
-  { label: '年线', value: 'year' },
-]
 const isHkCode = (code: string) => normalizeCode(code)?.startsWith('hk') ?? false
-const chartKey = (norm: string, mode: ChartPeriod) => `${norm}:${mode}`
-const chartEntryOf = (code: string, mode: ChartPeriod = chartMode.value) => {
-  const n = normalizeCode(code)
-  return n ? charts.value[chartKey(n, mode)] : undefined
-}
-const chartState = (code: string): 'loading' | 'ok' | 'error' => chartEntryOf(code)?.state ?? 'loading'
-const chartPoints = (code: string) => chartEntryOf(code)?.points ?? []
-const chartBars = (code: string) => chartEntryOf(code)?.bars ?? []
+let chartWin: WebviewWindow | null = null
+let chartShowTimer = 0
+let chartHideTimer = 0
+let chartWatchTimer = 0
+let chartLastInsideAt = 0
+let chartAnchor: DOMRect | null = null
+let unlistenChartHover: (() => void) | null = null
+let unlistenChartReady: (() => void) | null = null
 
-async function loadChart(code: string, mode: ChartPeriod) {
-  const norm = normalizeCode(code)
-  if (!norm) return
-  const key = chartKey(norm, mode)
-  const cur = charts.value[key]
-  if (cur && cur.state === 'ok' && Date.now() - cur.at < 15000) return
-  charts.value = { ...charts.value, [key]: { state: 'loading', at: cur?.at ?? 0, points: cur?.points ?? [], bars: cur?.bars ?? [] } }
+async function getChartWindow(): Promise<WebviewWindow | null> {
+  if (chartWin) return chartWin
   try {
-    if (mode === 'min') {
-      const points = await fetchIntraday(norm)
-      charts.value = { ...charts.value, [key]: { state: 'ok', at: Date.now(), points, bars: [] } }
-    } else {
-      const bars = await fetchKline(norm, mode)
-      charts.value = { ...charts.value, [key]: { state: 'ok', at: Date.now(), points: [], bars } }
-    }
-  } catch {
-    charts.value = { ...charts.value, [key]: { state: 'error', at: 0, points: [], bars: [] } }
+    const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow')
+    chartWin = await WebviewWindow.getByLabel('chart')
+  } catch { chartWin = null }
+  return chartWin
+}
+
+function buildChartPayload(code: string): ChartPayload | null {
+  const gi = groups.value.findIndex(g => normalizeCode(g.code) === code)
+  if (gi < 0) return null
+  const g = groups.value[gi]
+  const gv = groupViews.value[gi]
+  const todayList = todayTrades(g)
+  const past = history.value
+    .filter(h => normalizeCode(h.code) === code)
+    .map(h => ({ date: h.date, side: h.baseSide }))
+  const day = gv.day
+  return {
+    code,
+    raw: g.code,
+    name: gv.quote?.name || '',
+    codeText: normalizeCode(g.code) || g.code.trim(),
+    price: gv.quote ? formatPrice(gv.quote.price) : '—',
+    prevClose: gv.quote?.prevClose || '',
+    dayText: day ? `${formatSigned(day.pct, 2, true)}%` : '',
+    dayTrend: day ? (day.pct.gt(0) ? 'up' : day.pct.lt(0) ? 'down' : 'flat') : '',
+    hk: isHkCode(g.code),
+    dark: panelMode.value,
+    trades: todayList.map(t => ({ side: t.baseSide, time: t.time, price: t.basePrice })),
+    dayTrades: [...past, ...todayList.map(t => ({ date: t.date, side: t.baseSide }))],
   }
 }
 
-let chartShowTimer = 0
-let chartHideTimer = 0
+const activeChartPayload = computed(() => (chartOpen.value && isDesktop ? buildChartPayload(chartOpen.value) : null))
+
+// 网页端用 el-popover 展示图表（桌面端仍是独立浮窗）
+const webChartCode = ref<string | null>(null)
+const webChartPayload = computed<ChartPayload | null>(() => {
+  if (isDesktop || !webChartCode.value) return null
+  return buildChartPayload(webChartCode.value)
+})
+
+function onWebPopoverShow(code: string) {
+  if (isDesktop) return
+  const norm = normalizeCode(code)
+  if (norm) webChartCode.value = norm
+}
+
+function onWebPopoverHide(code: string) {
+  if (isDesktop) return
+  if (webChartCode.value === normalizeCode(code)) webChartCode.value = null
+}
+
+async function showChartWindow() {
+  const code = chartOpen.value
+  if (!code || !isDesktop) return
+  const p = buildChartPayload(code)
+  if (!p) return
+  const win = await getChartWindow()
+  if (!win) return
+  try {
+    const main = getCurrentWindow()
+    const [pos, scale] = await Promise.all([main.outerPosition(), main.scaleFactor()])
+    const left = pos.x / scale
+    const top = pos.y / scale
+    const availW = window.screen.availWidth || 1440
+    const availH = window.screen.availHeight || 900
+    // 图表浮窗紧贴主窗口面板侧边（优先右侧，其次左侧），不遮挡列表，便于继续 hover 其他分组
+    const panelRect = (document.querySelector('.panel') as HTMLElement | null)?.getBoundingClientRect()
+    const panelLeft = left + (panelRect?.left ?? 0)
+    const panelRight = left + (panelRect?.right ?? 560)
+    const gap = 4
+    const pad = 8 // 图表窗口自身的透明外边距
+    let x = panelRight + gap - pad
+    if (x + 560 > availW - 4) {
+      const leftX = panelLeft - gap - 560 + pad
+      x = leftX >= 4 ? leftX : Math.max(4, availW - 560 - 4)
+    }
+    let y = top + (chartAnchor ? chartAnchor.top - pad : 80)
+    y = Math.max(8, Math.min(y, availH - 300))
+    await win.setPosition(new LogicalPosition(Math.round(x), Math.round(y)))
+    await emitTo('chart', 'chart-payload', p)
+    await invoke('show_chart_window')
+  } catch { /* 忽略 */ }
+}
+
+function hideChartWindow() {
+  stopChartWatch()
+  cancelChartHide()
+  chartOpen.value = null
+  getChartWindow().then(w => w?.hide()).catch(() => {})
+  // 面板模式：图表窗口抢过焦点后，面板失焦收起被跳过；图表关闭时若面板已失焦则一并收起
+  if (panelMode.value && !document.hasFocus()) {
+    window.setTimeout(() => {
+      if (!chartOpen.value && !document.hasFocus()) getCurrentWindow().hide().catch(() => {})
+    }, 80)
+  }
+}
 
 function onChartShow(code: string) {
   const norm = normalizeCode(code)
   if (!norm) return
   chartOpen.value = norm
-  loadChart(norm, chartMode.value)
+  showChartWindow()
 }
 
-function onChartHover(code: string) {
-  if (chartHideTimer) { clearTimeout(chartHideTimer); chartHideTimer = 0 }
+function hoveringStats() {
+  return !!document.querySelector('.group-stats:hover')
+}
+
+function onChartHover(code: string, e?: MouseEvent) {
+  if (e?.currentTarget instanceof HTMLElement) chartAnchor = e.currentTarget.getBoundingClientRect()
+  stopChartWatch()
+  cancelChartHide()
   if (chartShowTimer) clearTimeout(chartShowTimer)
   const norm = normalizeCode(code)
-  if (!norm || chartOpen.value === norm) return
-  chartShowTimer = window.setTimeout(() => onChartShow(code), 180)
+  if (!norm) return
+  if (chartOpen.value === norm) {
+    showChartWindow()
+    return
+  }
+  chartShowTimer = window.setTimeout(() => onChartShow(code), CHART_SHOW_DELAY)
 }
 
-function onChartEnterPage() {
+function cancelChartHide() {
   if (chartHideTimer) { clearTimeout(chartHideTimer); chartHideTimer = 0 }
+}
+
+function stopChartWatch() {
+  if (chartWatchTimer) { clearInterval(chartWatchTimer); chartWatchTimer = 0 }
+}
+
+// 图表浮窗不抢焦点，WebView 可能收不到 mouseenter；轮询系统鼠标位置，离开图表后再收起
+function startChartWatch() {
+  if (chartWatchTimer) return
+  chartLastInsideAt = Date.now()
+  chartWatchTimer = window.setInterval(async () => {
+    if (!chartOpen.value) { stopChartWatch(); return }
+    if (hoveringStats()) { stopChartWatch(); return }
+    let inside = false
+    try { inside = await invoke<boolean>('pointer_in_chart') } catch { inside = false }
+    if (inside) { chartLastInsideAt = Date.now(); return }
+    if (hoveringStats()) { stopChartWatch(); return }
+    // 与 popover hideAfter 一致：从离开图表浮窗起共等待 300ms 再收起
+    const elapsed = Date.now() - chartLastInsideAt
+    stopChartWatch()
+    scheduleChartHide(Math.max(0, CHART_HIDE_DELAY - elapsed))
+  }, 100)
+}
+
+function scheduleChartHide(delay = CHART_HIDE_DELAY) {
+  cancelChartHide()
+  chartHideTimer = window.setTimeout(async () => {
+    chartHideTimer = 0
+    if (!chartOpen.value || hoveringStats()) return
+    let inside = false
+    try { inside = await invoke<boolean>('pointer_in_chart') } catch { inside = false }
+    if (!chartOpen.value) return
+    // 鼠标没进入图表浮窗，直接收起；进入了则持续监测，移出后再收起
+    if (inside) { startChartWatch(); return }
+    hideChartWindow()
+  }, delay)
+}
+
+// 鼠标进入图表窗口时取消收起；离开图表窗口时按延迟收起
+function onChartWindowHover(inside: boolean) {
+  if (!chartOpen.value) return
+  if (inside) {
+    cancelChartHide()
+    stopChartWatch()
+    return
+  }
+  if (!hoveringStats()) scheduleChartHide()
+}
+
+// 离开分组统计区或主窗口时延迟收起，留出移到图表浮窗或下一个分组的时间
+function onChartLeaveStats() {
+  if (chartShowTimer) { clearTimeout(chartShowTimer); chartShowTimer = 0 }
+  if (chartOpen.value) scheduleChartHide()
 }
 
 function onChartLeavePage() {
   if (chartShowTimer) { clearTimeout(chartShowTimer); chartShowTimer = 0 }
-  if (chartHideTimer) clearTimeout(chartHideTimer)
-  chartHideTimer = window.setTimeout(() => { chartOpen.value = null }, 150)
+  if (chartOpen.value) scheduleChartHide()
 }
 
-const chartData = computed(() => {
-  const code = chartOpen.value
-  if (!code) return null
-  const gi = groups.value.findIndex(g => normalizeCode(g.code) === code)
-  if (gi < 0) return null
-  return {
-    raw: groups.value[gi].code,
-    view: groupViews.value[gi],
-    points: chartPoints(code),
-    bars: chartBars(code),
-    state: chartState(code),
-  }
+// 行情每秒刷新时同步更新图表浮窗标题与标记
+watch(activeChartPayload, p => {
+  if (!p || !chartOpen.value) return
+  emitTo('chart', 'chart-payload', p).catch(() => {})
 })
 
-watch(chartMode, () => {
-  if (chartOpen.value) loadChart(chartOpen.value, chartMode.value)
+onMounted(async () => {
+  if (!isDesktop) return
+  try {
+    unlistenChartHover = await listen<boolean>('chart-hover', e => {
+      onChartWindowHover(e.payload)
+    })
+    unlistenChartReady = await listen('chart-ready', () => {
+      if (!chartOpen.value) return
+      const p = buildChartPayload(chartOpen.value)
+      if (p) emitTo('chart', 'chart-payload', p).catch(() => {})
+    })
+  } catch { /* 忽略 */ }
 })
 
 onBeforeUnmount(() => {
   clearTimeout(chartShowTimer)
   clearTimeout(chartHideTimer)
+  stopChartWatch()
+  unlistenChartHover?.()
+  unlistenChartReady?.()
 })
 
 // ---- 桌面浮窗：窗口高度随内容自适应，宽度固定；名称联想展开时预留底部空间 ----
 const pageEl = ref<HTMLElement | null>(null)
+const groupsEl = ref<HTMLElement | null>(null)
+const groupsMaxH = ref(0)
 const WIN_WIDTH = 560
 let fitRaf = 0
 let lastFitH = 0
@@ -747,13 +944,25 @@ function fitWindow() {
     const el = pageEl.value
     if (!el) return
     const maxH = Math.max(240, (window.screen.availHeight || 900) - 80)
-    const baseH = Math.ceil(el.getBoundingClientRect().height) + 1
+    const groups = groupsEl.value
+    // 列表被限高滚动时，把未展示部分加回来得到自然高度
+    const contentH = groups?.scrollHeight ?? 0
+    const wrap = el.querySelector('.groups-scroll .el-scrollbar__wrap') as HTMLElement | null
+    const hiddenGroups = wrap ? Math.max(0, contentH - wrap.clientHeight) : 0
+    const baseH = Math.ceil(el.getBoundingClientRect().height + hiddenGroups) + 1
     const extra = suggestForId.value && suggestions.value.length ? 236 : 0
     const dialogH = historyVisible.value ? Math.ceil(historyDialogH.value) + 20 : 0
-    const h = Math.min(
-      historyVisible.value ? Math.max(baseH, dialogH) : baseH + extra,
+    // 内容超高时压缩列表并内部滚动，保证顶部工具栏和底部图表始终留在窗口内
+    const fit = computeWindowFit({
+      naturalH: baseH,
       maxH,
-    )
+      groupsScrollH: contentH,
+      extra,
+      dialogH,
+      historyVisible: historyVisible.value,
+    })
+    groupsMaxH.value = fit.groupsMaxH
+    const h = fit.windowH
     if (Math.abs(h - lastFitH) < 1) return
     lastFitH = h
     try {
@@ -828,12 +1037,33 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }" @pointerdown="onDragPointerDown" @mouseenter="onChartEnterPage" @mouseleave="onChartLeavePage">
+  <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop, 'panel-mode': panelMode }" @pointerdown="onPagePointerDown" @mouseleave="onChartLeavePage">
     <section class="panel" data-drag-region>
+      <div class="panel-head" data-drag-region>
       <div class="toolbar" data-drag-region>
-        <el-tooltip :content="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'" placement="bottom" :show-after="200">
-          <span class="quote-msg toolbar-clock" data-drag-region>{{ clock }} · {{ autoOn ? '自动' : '休市' }}</span>
-        </el-tooltip>
+        <div class="toolbar-left">
+          <el-tooltip :content="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'" placement="bottom" :show-after="200">
+            <span class="quote-msg toolbar-clock" data-drag-region>{{ clock }}{{ autoOn ? '' : ' · 休市' }}</span>
+          </el-tooltip>
+          <el-tooltip content="刷新行情" placement="bottom" :show-after="200">
+            <span class="tip-wrap">
+              <button
+                type="button"
+                class="tool-icon"
+                :class="{ spinning: manualLoading }"
+                :disabled="manualLoading"
+                aria-label="刷新行情"
+                @click="manualRefresh"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                  <polyline points="20 4 20 10 14 10" />
+                </svg>
+              </button>
+            </span>
+          </el-tooltip>
+          <span v-if="loadState === 'error'" class="quote-msg err" data-drag-region>行情更新失败</span>
+        </div>
         <div class="toolbar-right">
           <el-tooltip :content="historyCount ? `历史记录 · ${historyCount} 笔` : '历史记录'" placement="bottom" :show-after="200">
             <button
@@ -859,25 +1089,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
               @click="showTotals = !showTotals"
             >Σ</button>
           </el-tooltip>
-          <span v-if="loadState === 'error'" class="quote-msg err" data-drag-region>行情更新失败</span>
-          <el-tooltip content="刷新行情" placement="bottom" :show-after="200">
-            <span class="tip-wrap">
-              <button
-                type="button"
-                class="tool-icon"
-                :class="{ spinning: manualLoading }"
-                :disabled="manualLoading"
-                aria-label="刷新行情"
-                @click="manualRefresh"
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M20 12a8 8 0 1 1-2.34-5.66" />
-                  <polyline points="20 4 20 10 14 10" />
-                </svg>
-              </button>
-            </span>
-          </el-tooltip>
-          <el-tooltip v-if="isDesktop" :content="pinned ? '取消窗口置顶' : '窗口置顶'" placement="bottom" :show-after="200">
+          <el-tooltip v-if="isDesktop && !panelMode" :content="pinned ? '取消窗口置顶' : '窗口置顶'" placement="bottom" :show-after="200">
             <button
               type="button"
               class="tool-icon pin-btn"
@@ -891,7 +1103,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
               </svg>
             </button>
           </el-tooltip>
-          <el-tooltip v-if="isDesktop" content="隐藏窗口" placement="bottom" :show-after="200">
+          <el-tooltip v-if="isDesktop && !panelMode" content="隐藏窗口" placement="bottom" :show-after="200">
             <button
               type="button"
               class="tool-icon hide-btn"
@@ -928,8 +1140,15 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
           </span>
         </el-tooltip>
       </div>
+      </div>
 
-      <div v-if="groups.length" class="groups">
+      <el-scrollbar
+        v-if="groups.length"
+        class="groups-scroll"
+        :class="{ constrained: groupsMaxH > 0 }"
+        :max-height="groupsMaxH > 0 ? groupsMaxH + 'px' : undefined"
+      >
+        <div ref="groupsEl" class="groups">
         <section v-for="(g, gi) in groups" :key="g.id" class="group">
           <div class="group-head" data-drag-region>
             <div class="group-id">
@@ -972,34 +1191,51 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
               </div>
             </div>
 
-              <div class="group-stats" @mouseenter="onChartHover(g.code)">
-                <div class="stat">
-                  <span class="stat-label">现价</span>
-                  <span class="stat-value">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
-                </div>
-                <el-tooltip
-                  v-if="groupViews[gi].day"
-                  :content="`今日涨跌（相对昨收 ${formatPrice(groupViews[gi].quote!.prevClose)}）：涨跌额 ${formatSigned(groupViews[gi].day!.diff, 6)}，涨跌幅 ${formatSigned(groupViews[gi].day!.pct, 2, true)}%`"
-                  placement="top"
-                  :show-after="200"
-                >
-                  <div class="stat">
-                    <span class="stat-label">今日</span>
-                    <span class="stat-value num" :class="trendOf(groupViews[gi].day!.pct)">
-                      {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
-                    </span>
+              <el-popover
+                :disabled="isDesktop"
+                trigger="hover"
+                placement="right-start"
+                :offset="6"
+                :width="560"
+                :show-after="CHART_SHOW_DELAY"
+                :hide-after="CHART_HIDE_DELAY"
+                :show-arrow="false"
+                popper-class="chart-popover"
+                @before-enter="onWebPopoverShow(g.code)"
+                @after-leave="onWebPopoverHide(g.code)"
+              >
+                <template #reference>
+                  <div class="group-stats" @mouseenter="isDesktop && onChartHover(g.code, $event)" @mouseleave="isDesktop && onChartLeaveStats">
+                    <div class="stat">
+                      <span class="stat-label">现价</span>
+                      <span class="stat-value">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
+                    </div>
+                    <el-tooltip
+                      v-if="groupViews[gi].day"
+                      :content="`今日涨跌（相对昨收 ${formatPrice(groupViews[gi].quote!.prevClose)}）：涨跌额 ${formatSigned(groupViews[gi].day!.diff, 6)}，涨跌幅 ${formatSigned(groupViews[gi].day!.pct, 2, true)}%`"
+                      placement="top"
+                      :show-after="200"
+                    >
+                      <div class="stat">
+                        <span class="stat-label">今日</span>
+                        <span class="stat-value num" :class="trendOf(groupViews[gi].day!.pct)">
+                          {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
+                        </span>
+                      </div>
+                    </el-tooltip>
+                    <el-tooltip v-if="showTotals" content="累计盈亏金额 = Σ(卖出金额 − 买入金额)；累计收益率 = 累计金额 ÷ Σ 买入金额" placement="top" :show-after="200">
+                      <div class="stat">
+                        <span class="stat-label">累计</span>
+                        <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
+                          {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
+                          <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
+                        </span>
+                      </div>
+                    </el-tooltip>
                   </div>
-                </el-tooltip>
-                <el-tooltip v-if="showTotals" content="累计盈亏金额 = Σ(卖出金额 − 买入金额)；累计收益率 = 累计金额 ÷ Σ 买入金额" placement="top" :show-after="200">
-                  <div class="stat">
-                    <span class="stat-label">累计</span>
-                    <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
-                      {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
-                      <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
-                    </span>
-                  </div>
-                </el-tooltip>
-              </div>
+                </template>
+                <ChartPanel v-if="webChartPayload && webChartCode === normalizeCode(g.code)" :payload="webChartPayload" />
+              </el-popover>
 
             <el-tooltip content="更多操作" placement="bottom-end" :show-after="200">
               <el-dropdown trigger="click" placement="bottom-end" @command="cmd => onGroupCommand(g, cmd)">
@@ -1159,7 +1395,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 
           <div v-else class="no-trades">暂无交易，点右上角 ⋯ 里的「添加一笔」</div>
         </section>
-      </div>
+        </div>
+      </el-scrollbar>
 
       <button type="button" class="add-code-row" @click="addGroup">
         <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
@@ -1179,33 +1416,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
         <span class="summary-hint">{{ groups.length }} 个代码 · {{ tradeCount }} 笔</span>
       </div>
     </section>
-
-    <div v-if="chartData" class="chart-card">
-      <div class="intraday">
-        <div class="intraday-head">
-          <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
-          <span class="intraday-name">{{ chartData.view.quote?.name || chartData.raw.trim() || '—' }}</span>
-          <span v-if="chartData.raw.trim()" class="intraday-code">{{ normalizeCode(chartData.raw) || chartData.raw.trim() }}</span>
-          <span class="intraday-price num">{{ chartData.view.quote ? formatPrice(chartData.view.quote!.price) : '—' }}</span>
-          <span v-if="chartData.view.day" class="intraday-pct num" :class="trendOf(chartData.view.day!.pct)">
-            {{ formatSigned(chartData.view.day!.pct, 2, true) }}%
-          </span>
-        </div>
-        <div class="intraday-body">
-          <StockChart
-            v-if="chartMode === 'min' ? chartData.points.length : chartData.bars.length"
-            :mode="chartMode"
-            :points="chartData.points"
-            :bars="chartData.bars"
-            :prev-close="chartData.view.quote?.prevClose || ''"
-            :hk="isHkCode(chartData.raw)"
-          />
-          <div v-else-if="chartData.state === 'error'" class="intraday-empty">数据获取失败</div>
-          <div v-else-if="chartData.state === 'ok'" class="intraday-empty">暂无数据</div>
-          <div v-else class="intraday-empty">加载中…</div>
-        </div>
-      </div>
-    </div>
 
     <el-dialog v-model="historyVisible" title="历史交易记录" width="min(490px, 92vw)" align-center append-to-body class="history-dialog">
       <div v-if="!historyCount" class="history-empty">暂无历史记录</div>
@@ -1272,6 +1482,14 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   box-shadow: 0 14px 34px -22px rgba(31, 41, 55, 0.25);
 }
 
+/* 顶部工具栏 + 市场概览吸顶，列表滚动时始终可见 */
+.panel-head {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: #fff;
+}
+
 .chart-card {
   margin-top: 5px;
   padding: 5px 8px 4px;
@@ -1292,6 +1510,13 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   user-select: none;
 }
 
+.toolbar-left {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+}
+
 .toolbar-right {
   display: flex;
   align-items: center;
@@ -1299,7 +1524,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 }
 
 .toolbar-clock {
-  margin-right: auto;
   font-size: 12.5px;
   color: #5b6170;
 }
@@ -1393,6 +1617,34 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 .groups {
   display: flex;
   flex-direction: column;
+}
+
+/* 列表收起时不裁剪名称联想下拉；超高时交给 el-scrollbar 内部滚动 */
+.groups-scroll.el-scrollbar {
+  overflow: visible;
+  /* 向右延伸到面板内边距，让滚动条贴住面板右边缘 */
+  margin-right: -10px;
+}
+
+.groups-scroll.el-scrollbar :deep(.el-scrollbar__view) {
+  padding-right: 10px;
+}
+
+.groups-scroll.el-scrollbar :deep(.el-scrollbar__bar.is-vertical) {
+  right: 0;
+}
+
+.groups-scroll.el-scrollbar :deep(.el-scrollbar__wrap) {
+  overflow: visible;
+}
+
+.groups-scroll.el-scrollbar.constrained {
+  overflow: hidden;
+}
+
+.groups-scroll.el-scrollbar.constrained :deep(.el-scrollbar__wrap) {
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 
 .group {
@@ -1946,6 +2198,11 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   height: 126px;
 }
 
+/* 日 / 周 / 年 K 线加高，蜡烛和买卖标记更清楚 */
+.intraday-body.kline {
+  height: 220px;
+}
+
 .intraday-empty {
   display: flex;
   align-items: center;
@@ -2051,5 +2308,272 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   .stat-pct { font-size: 10.5px; }
   .trade-main { row-gap: 4px; }
   .meta-btn { max-width: 100px; }
+}
+
+/* ---- 状态栏面板模式：圆角深色浮层，点击菜单栏图标从下方弹出 ---- */
+.page.is-desktop.panel-mode {
+  background: transparent;
+  padding: 8px;
+}
+
+.page.panel-mode .panel,
+.page.panel-mode .chart-card {
+  background: linear-gradient(180deg, #414145 0%, #2f2f33 100%);
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 40px -18px rgba(0, 0, 0, 0.65);
+}
+
+.page.panel-mode .panel {
+  color: #e9eaee;
+  border-radius: 20px;
+  padding: 10px 12px 10px;
+}
+
+.page.panel-mode .panel-head {
+  background: linear-gradient(180deg, #414145 0%, #3d3d41 100%);
+}
+
+.page.panel-mode .groups-scroll.el-scrollbar {
+  margin-right: -12px;
+}
+
+.page.panel-mode .groups-scroll.el-scrollbar :deep(.el-scrollbar__view) {
+  padding-right: 12px;
+}
+
+.page.panel-mode .chart-card {
+  border-radius: 14px;
+}
+
+.page.panel-mode .toolbar {
+  cursor: default;
+}
+
+.page.panel-mode .market-bar,
+.page.panel-mode .group,
+.page.panel-mode .summary {
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.page.panel-mode .toolbar-clock,
+.page.panel-mode .quote-msg,
+.page.panel-mode .stat-label,
+.page.panel-mode .meta-label,
+.page.panel-mode .in-prefix,
+.page.panel-mode .quote-name,
+.page.panel-mode .muted,
+.page.panel-mode .suggest-code,
+.page.panel-mode .intraday-code,
+.page.panel-mode .intraday-empty,
+.page.panel-mode .summary-hint,
+.page.panel-mode .no-trades {
+  color: #a9adba;
+}
+
+.page.panel-mode .quote-msg.err,
+.page.panel-mode .quote-name.hint-err {
+  color: #ff8a80;
+}
+
+.page.panel-mode .market-sep {
+  color: #7e8391;
+}
+
+.page.panel-mode .stat-value,
+.page.panel-mode .suggest-name,
+.page.panel-mode .intraday-name,
+.page.panel-mode .intraday-price {
+  color: #f3f4f6;
+}
+
+.page.panel-mode .summary-label {
+  color: #b9bdc9;
+}
+
+.page.panel-mode .up { color: #ff7b70; }
+.page.panel-mode .down { color: #45d69a; }
+.page.panel-mode .flat { color: #b4b8c4; }
+
+.page.panel-mode .pill.up { color: #ff9a92; background: rgba(240, 68, 56, 0.24); }
+.page.panel-mode .pill.down { color: #5ee0a8; background: rgba(18, 183, 106, 0.22); }
+.page.panel-mode .pill.flat { color: #c4c8d2; background: rgba(255, 255, 255, 0.1); }
+
+.page.panel-mode .tool-icon {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #c9ccd6;
+}
+
+.page.panel-mode .tool-icon:hover:not(:disabled) {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.page.panel-mode .tool-icon.active {
+  color: #c7c4ff;
+  border-color: rgba(167, 163, 244, 0.6);
+  background: rgba(129, 122, 238, 0.28);
+}
+
+.page.panel-mode .more-btn {
+  border-color: transparent;
+  background: transparent;
+  color: #9a9eab;
+}
+
+.page.panel-mode .more-btn:hover:not(:disabled) {
+  border-color: transparent;
+  background: rgba(255, 255, 255, 0.12);
+  color: #e9eaee;
+}
+
+.page.panel-mode .add-code-row {
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #b4b8c4;
+}
+
+.page.panel-mode .add-code-row:hover {
+  color: #c7c4ff;
+  border-color: rgba(167, 163, 244, 0.6);
+  background: rgba(129, 122, 238, 0.16);
+}
+
+.page.panel-mode .trade:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.page.panel-mode .side-toggle {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.page.panel-mode .side-btn {
+  color: #a9adba;
+}
+
+.page.panel-mode .side-btn:hover {
+  color: #fff;
+}
+
+.page.panel-mode .side-btn.active-buy {
+  background: rgba(240, 68, 56, 0.26);
+  color: #ff9a92;
+}
+
+.page.panel-mode .side-btn.active-sell {
+  background: rgba(18, 183, 106, 0.24);
+  color: #5ee0a8;
+}
+
+.page.panel-mode .meta-btn {
+  color: #9a9eab;
+}
+
+.page.panel-mode .meta-btn:hover,
+.page.panel-mode .meta-btn.open {
+  background: rgba(255, 255, 255, 0.1);
+  color: #e9eaee;
+}
+
+.page.panel-mode .icon-btn {
+  color: #8f93a0;
+}
+
+.page.panel-mode .icon-btn:hover {
+  color: #ff9a92;
+  background: rgba(240, 68, 56, 0.22);
+}
+
+.page.panel-mode .trade-meta {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.page.panel-mode .spin-btn {
+  color: #a9adba;
+}
+
+.page.panel-mode .spin-btn:hover:not(:disabled) {
+  color: #c7c4ff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.page.panel-mode .spin-btn:disabled {
+  color: rgba(255, 255, 255, 0.25);
+}
+
+.page.panel-mode .mode-prefix:hover {
+  color: #c7c4ff;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.page.panel-mode .cell-input :deep(.el-input__wrapper) {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+}
+
+.page.panel-mode .cell-input :deep(.el-input__wrapper:hover) {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.page.panel-mode .cell-input :deep(.el-input__wrapper.is-focus) {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 1.5px #817aee inset;
+}
+
+.page.panel-mode .cell-input :deep(.el-input__inner),
+.page.panel-mode :deep(.el-input__inner) {
+  color: #f0f1f4;
+}
+
+.page.panel-mode :deep(.el-input__inner::placeholder) {
+  color: #8f93a0;
+}
+
+.page.panel-mode :deep(.el-input__prefix-inner),
+.page.panel-mode :deep(.el-input__suffix-inner) {
+  color: #a9adba;
+}
+
+.page.panel-mode .code-input :deep(.el-input__wrapper) {
+  background: transparent;
+  box-shadow: none;
+}
+
+.page.panel-mode .code-input :deep(.el-input__wrapper:hover) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.page.panel-mode .code-input :deep(.el-input__wrapper.is-focus) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.page.panel-mode .meta-field :deep(.time-pick .el-input__wrapper),
+.page.panel-mode .note-input :deep(.el-input__wrapper) {
+  background: rgba(255, 255, 255, 0.09);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+}
+
+.page.panel-mode .meta-field :deep(.time-pick .el-input__wrapper.is-focus),
+.page.panel-mode .note-input :deep(.el-input__wrapper.is-focus) {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 0 0 1.5px #817aee inset;
+}
+
+.page.panel-mode .suggest {
+  background: #3a3a3e;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 16px 34px -12px rgba(0, 0, 0, 0.6);
+}
+
+.page.panel-mode .suggest-item.active {
+  background: rgba(129, 122, 238, 0.3);
+}
+
+.page.panel-mode .chart-tabs :deep(.el-segmented) {
+  --el-segmented-bg-color: rgba(255, 255, 255, 0.1);
+  --el-segmented-color: #c9ccd6;
+  --el-segmented-item-selected-color: #fff;
+  --el-segmented-item-hover-color: #fff;
+  --el-segmented-item-hover-bg-color: rgba(255, 255, 255, 0.12);
 }
 </style>
