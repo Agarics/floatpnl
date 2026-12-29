@@ -233,6 +233,6 @@ onBeforeUnmount(() => {
 <style scoped>
 .stock-chart {
   width: 100%;
-  height: 104px;
+  height: 126px;
 }
 </style>

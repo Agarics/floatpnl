@@ -617,13 +617,6 @@ const chartModes: { label: string; value: ChartPeriod }[] = [
   { label: '年线', value: 'year' },
 ]
 const isHkCode = (code: string) => normalizeCode(code)?.startsWith('hk') ?? false
-// 浮层不撑大窗口：限制在视口内，必要时向上平移覆盖内容
-const chartPopperOptions = {
-  modifiers: [
-    { name: 'flip', options: { fallbackPlacements: [] } },
-    { name: 'preventOverflow', options: { boundary: 'viewport', rootBoundary: 'viewport', altAxis: true, tether: true, padding: 4 } },
-  ],
-}
 const chartKey = (norm: string, mode: ChartPeriod) => `${norm}:${mode}`
 const chartEntryOf = (code: string, mode: ChartPeriod = chartMode.value) => {
   const n = normalizeCode(code)
@@ -653,6 +646,9 @@ async function loadChart(code: string, mode: ChartPeriod) {
   }
 }
 
+let chartShowTimer = 0
+let chartHideTimer = 0
+
 function onChartShow(code: string) {
   const norm = normalizeCode(code)
   if (!norm) return
@@ -660,12 +656,45 @@ function onChartShow(code: string) {
   loadChart(norm, chartMode.value)
 }
 
-function onChartHide(code: string) {
-  if (chartOpen.value === normalizeCode(code)) chartOpen.value = null
+function onChartHover(code: string) {
+  if (chartHideTimer) { clearTimeout(chartHideTimer); chartHideTimer = 0 }
+  if (chartShowTimer) clearTimeout(chartShowTimer)
+  const norm = normalizeCode(code)
+  if (!norm || chartOpen.value === norm) return
+  chartShowTimer = window.setTimeout(() => onChartShow(code), 180)
 }
+
+function onChartEnterPage() {
+  if (chartHideTimer) { clearTimeout(chartHideTimer); chartHideTimer = 0 }
+}
+
+function onChartLeavePage() {
+  if (chartShowTimer) { clearTimeout(chartShowTimer); chartShowTimer = 0 }
+  if (chartHideTimer) clearTimeout(chartHideTimer)
+  chartHideTimer = window.setTimeout(() => { chartOpen.value = null }, 150)
+}
+
+const chartData = computed(() => {
+  const code = chartOpen.value
+  if (!code) return null
+  const gi = groups.value.findIndex(g => normalizeCode(g.code) === code)
+  if (gi < 0) return null
+  return {
+    raw: groups.value[gi].code,
+    view: groupViews.value[gi],
+    points: chartPoints(code),
+    bars: chartBars(code),
+    state: chartState(code),
+  }
+})
 
 watch(chartMode, () => {
   if (chartOpen.value) loadChart(chartOpen.value, chartMode.value)
+})
+
+onBeforeUnmount(() => {
+  clearTimeout(chartShowTimer)
+  clearTimeout(chartHideTimer)
 })
 
 // ---- 桌面浮窗：窗口高度随内容自适应，宽度固定；名称联想展开时预留底部空间 ----
@@ -794,7 +823,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
 </script>
 
 <template>
-  <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }" @pointerdown="onDragPointerDown">
+  <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }" @pointerdown="onDragPointerDown" @mouseenter="onChartEnterPage" @mouseleave="onChartLeavePage">
     <section class="panel" data-drag-region>
       <div class="toolbar" data-drag-region>
         <div class="toolbar-right">
@@ -918,19 +947,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
               </div>
             </div>
 
-            <el-popover
-              trigger="hover"
-              placement="bottom"
-              width="min(540px, calc(100vw - 16px))"
-              :show-after="220"
-              :hide-after="120"
-              :popper-options="chartPopperOptions"
-              popper-class="intraday-pop"
-              @show="onChartShow(g.code)"
-              @hide="onChartHide(g.code)"
-            >
-              <template #reference>
-              <div class="group-stats">
+              <div class="group-stats" @mouseenter="onChartHover(g.code)">
                 <div class="stat">
                   <span class="stat-label">现价</span>
                   <span class="stat-value">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
@@ -953,30 +970,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                   </span>
                 </div>
               </div>
-              </template>
-              <div class="intraday">
-                <div class="intraday-head">
-                  <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
-                  <span class="intraday-name">{{ groupViews[gi].quote?.name || g.code.trim() || '—' }}</span>
-                  <span v-if="g.code.trim()" class="intraday-code">{{ normalizeCode(g.code) || g.code.trim() }}</span>
-                  <span class="intraday-price num">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
-                  <span v-if="groupViews[gi].day" class="intraday-pct num" :class="trendOf(groupViews[gi].day!.pct)">
-                    {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
-                  </span>
-                </div>
-                <StockChart
-                  v-if="chartMode === 'min' ? chartPoints(g.code).length : chartBars(g.code).length"
-                  :mode="chartMode"
-                  :points="chartPoints(g.code)"
-                  :bars="chartBars(g.code)"
-                  :prev-close="groupViews[gi].quote?.prevClose || ''"
-                  :hk="isHkCode(g.code)"
-                />
-                <div v-else-if="chartState(g.code) === 'error'" class="intraday-empty">数据获取失败</div>
-                <div v-else-if="chartState(g.code) === 'ok'" class="intraday-empty">暂无数据</div>
-                <div v-else class="intraday-empty">加载中…</div>
-              </div>
-            </el-popover>
 
             <el-dropdown trigger="click" placement="bottom-end" @command="cmd => onGroupCommand(g, cmd)">
               <button type="button" class="tool-icon more-btn tip tip-down" data-tip="更多操作" aria-label="更多操作">
@@ -1139,6 +1132,31 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
       </div>
     </section>
 
+    <div v-if="chartData" class="chart-card">
+      <div class="intraday">
+        <div class="intraday-head">
+          <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
+          <span class="intraday-name">{{ chartData.view.quote?.name || chartData.raw.trim() || '—' }}</span>
+          <span v-if="chartData.raw.trim()" class="intraday-code">{{ normalizeCode(chartData.raw) || chartData.raw.trim() }}</span>
+          <span class="intraday-price num">{{ chartData.view.quote ? formatPrice(chartData.view.quote!.price) : '—' }}</span>
+          <span v-if="chartData.view.day" class="intraday-pct num" :class="trendOf(chartData.view.day!.pct)">
+            {{ formatSigned(chartData.view.day!.pct, 2, true) }}%
+          </span>
+        </div>
+        <StockChart
+          v-if="chartMode === 'min' ? chartData.points.length : chartData.bars.length"
+          :mode="chartMode"
+          :points="chartData.points"
+          :bars="chartData.bars"
+          :prev-close="chartData.view.quote?.prevClose || ''"
+          :hk="isHkCode(chartData.raw)"
+        />
+        <div v-else-if="chartData.state === 'error'" class="intraday-empty">数据获取失败</div>
+        <div v-else-if="chartData.state === 'ok'" class="intraday-empty">暂无数据</div>
+        <div v-else class="intraday-empty">加载中…</div>
+      </div>
+    </div>
+
     <el-dialog v-model="historyVisible" title="历史交易记录" width="min(490px, 92vw)" align-center append-to-body class="history-dialog">
       <div v-if="!historyCount" class="history-empty">暂无历史记录</div>
       <HistoryList v-else :items="history" @remove="removeHistory" />
@@ -1201,6 +1219,15 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   border: 1px solid #ecedf3;
   border-radius: 12px;
   padding: 6px 10px 5px;
+  box-shadow: 0 14px 34px -22px rgba(31, 41, 55, 0.25);
+}
+
+.chart-card {
+  margin-top: 5px;
+  padding: 5px 8px 4px;
+  background: #fff;
+  border: 1px solid #ecedf3;
+  border-radius: 12px;
   box-shadow: 0 14px 34px -22px rgba(31, 41, 55, 0.25);
 }
 
