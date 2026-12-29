@@ -828,63 +828,65 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
     <section class="panel" data-drag-region>
       <div class="toolbar" data-drag-region>
         <div class="toolbar-right">
-          <button
-            type="button"
-            class="tool-icon tip tip-down"
-            :data-tip="historyCount ? `历史记录 · ${historyCount} 笔` : '历史记录'"
-            aria-label="历史交易记录"
-            @click="openHistory"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M3 12a9 9 0 1 0 2.6-6.3" />
-              <polyline points="3 4 3 9 8 9" />
-              <polyline points="12 7.5 12 12 15 14" />
-            </svg>
-          </button>
-          <button
-            type="button"
-            class="tool-icon sum-btn tip tip-down"
-            :class="{ active: showTotals }"
-            :aria-pressed="showTotals"
-            :aria-label="showTotals ? '隐藏累计与合计' : '显示累计与合计'"
-            :data-tip="showTotals ? '隐藏累计与合计' : '显示累计与合计'"
-            @click="showTotals = !showTotals"
-          >Σ</button>
+          <el-tooltip :content="historyCount ? `历史记录 · ${historyCount} 笔` : '历史记录'" placement="bottom" :show-after="200">
+            <button
+              type="button"
+              class="tool-icon"
+              aria-label="历史交易记录"
+              @click="openHistory"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 12a9 9 0 1 0 2.6-6.3" />
+                <polyline points="3 4 3 9 8 9" />
+                <polyline points="12 7.5 12 12 15 14" />
+              </svg>
+            </button>
+          </el-tooltip>
+          <el-tooltip :content="showTotals ? '隐藏累计与合计' : '显示累计与合计'" placement="bottom" :show-after="200">
+            <button
+              type="button"
+              class="tool-icon sum-btn"
+              :class="{ active: showTotals }"
+              :aria-pressed="showTotals"
+              :aria-label="showTotals ? '隐藏累计与合计' : '显示累计与合计'"
+              @click="showTotals = !showTotals"
+            >Σ</button>
+          </el-tooltip>
           <span v-if="loadState === 'error'" class="quote-msg err" data-drag-region>行情更新失败</span>
-          <span
-            v-else
-            class="quote-msg"
-            data-drag-region
-            :title="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'"
-          >{{ clock }} · {{ autoOn ? '自动' : '休市' }}</span>
-          <button
-            type="button"
-            class="tool-icon tip tip-down"
-            :class="{ spinning: manualLoading }"
-            :disabled="manualLoading"
-            data-tip="刷新行情"
-            aria-label="刷新行情"
-            @click="manualRefresh"
-          >
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20 12a8 8 0 1 1-2.34-5.66" />
-              <polyline points="20 4 20 10 14 10" />
-            </svg>
-          </button>
-          <button
-            v-if="isDesktop"
-            type="button"
-            class="tool-icon pin-btn tip tip-down"
-            :class="{ active: pinned }"
-            :aria-pressed="pinned"
-            :aria-label="pinned ? '取消窗口置顶' : '窗口置顶'"
-            :data-tip="pinned ? '取消窗口置顶' : '窗口置顶'"
-            @click="togglePin"
-          >
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
-              <path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" />
-            </svg>
-          </button>
+          <el-tooltip v-else :content="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'" placement="bottom" :show-after="200">
+            <span class="quote-msg" data-drag-region>{{ clock }} · {{ autoOn ? '自动' : '休市' }}</span>
+          </el-tooltip>
+          <el-tooltip content="刷新行情" placement="bottom" :show-after="200">
+            <span class="tip-wrap">
+              <button
+                type="button"
+                class="tool-icon"
+                :class="{ spinning: manualLoading }"
+                :disabled="manualLoading"
+                aria-label="刷新行情"
+                @click="manualRefresh"
+              >
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M20 12a8 8 0 1 1-2.34-5.66" />
+                  <polyline points="20 4 20 10 14 10" />
+                </svg>
+              </button>
+            </span>
+          </el-tooltip>
+          <el-tooltip v-if="isDesktop" :content="pinned ? '取消窗口置顶' : '窗口置顶'" placement="bottom" :show-after="200">
+            <button
+              type="button"
+              class="tool-icon pin-btn"
+              :class="{ active: pinned }"
+              :aria-pressed="pinned"
+              :aria-label="pinned ? '取消窗口置顶' : '窗口置顶'"
+              @click="togglePin"
+            >
+              <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
+                <path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" />
+              </svg>
+            </button>
+          </el-tooltip>
         </div>
       </div>
 
@@ -983,35 +985,38 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                 </el-tooltip>
               </div>
 
-            <el-dropdown trigger="click" placement="bottom-end" @command="cmd => onGroupCommand(g, cmd)">
-              <button type="button" class="tool-icon more-btn tip tip-down" data-tip="更多操作" aria-label="更多操作">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-                  <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
-                </svg>
-              </button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item command="add">添加一笔</el-dropdown-item>
-                  <el-dropdown-item command="remove" divided>删除代码</el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
+            <el-tooltip content="更多操作" placement="bottom-end" :show-after="200">
+              <el-dropdown trigger="click" placement="bottom-end" @command="cmd => onGroupCommand(g, cmd)">
+                <button type="button" class="tool-icon more-btn" aria-label="更多操作">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+                    <circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" />
+                  </svg>
+                </button>
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="add">添加一笔</el-dropdown-item>
+                    <el-dropdown-item command="remove" divided>删除代码</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </el-tooltip>
           </div>
 
           <div v-if="todayTrades(g).length" class="trades">
             <div v-for="(t, ti) in todayTrades(g)" :key="t.id" class="trade">
               <div class="trade-main" data-drag-region>
-                <button
-                  type="button"
-                  class="meta-btn"
-                  :class="{ open: expandedTradeId === t.id }"
-                  :aria-expanded="expandedTradeId === t.id"
-                  title="编辑时间与备注"
-                  @click="toggleMeta(t.id)"
-                >
-                  <span>{{ t.time || '--:--' }}</span>
-                  <span v-if="t.note" class="meta-note">· {{ t.note }}</span>
-                </button>
+                <el-tooltip content="编辑时间与备注" placement="top" :show-after="300">
+                  <button
+                    type="button"
+                    class="meta-btn"
+                    :class="{ open: expandedTradeId === t.id }"
+                    :aria-expanded="expandedTradeId === t.id"
+                    @click="toggleMeta(t.id)"
+                  >
+                    <span>{{ t.time || '--:--' }}</span>
+                    <span v-if="t.note" class="meta-note">· {{ t.note }}</span>
+                  </button>
+                </el-tooltip>
 
                 <div class="side-toggle" role="group" aria-label="基准方向">
                   <button type="button" class="side-btn" :class="{ 'active-buy': t.baseSide === 'buy' }" :aria-pressed="t.baseSide === 'buy'" @click="setBaseSide(t, 'buy')">买入</button>
@@ -1029,12 +1034,18 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                   <template #prefix><span class="in-prefix">价</span></template>
                   <template #suffix>
                     <span class="spin">
-                      <button type="button" class="spin-btn" tabindex="-1" title="价格 +0.001" aria-label="价格增加 0.001" @mousedown.prevent @click="stepNum(t, 'basePrice', 1)">
-                        <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,6.5 5,3.5 8,6.5" /></svg>
-                      </button>
-                      <button type="button" class="spin-btn" tabindex="-1" title="价格 -0.001" aria-label="价格减少 0.001" :disabled="!canDec(t.basePrice)" @mousedown.prevent @click="stepNum(t, 'basePrice', -1)">
-                        <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
-                      </button>
+                      <el-tooltip content="价格 +0.001" placement="top" :show-after="300">
+                        <button type="button" class="spin-btn" tabindex="-1" aria-label="价格增加 0.001" @mousedown.prevent @click="stepNum(t, 'basePrice', 1)">
+                          <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,6.5 5,3.5 8,6.5" /></svg>
+                        </button>
+                      </el-tooltip>
+                      <el-tooltip content="价格 -0.001" placement="top" :show-after="300">
+                        <span class="tip-wrap">
+                          <button type="button" class="spin-btn" tabindex="-1" aria-label="价格减少 0.001" :disabled="!canDec(t.basePrice)" @mousedown.prevent @click="stepNum(t, 'basePrice', -1)">
+                            <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
+                          </button>
+                        </span>
+                      </el-tooltip>
                     </span>
                   </template>
                 </el-input>
@@ -1052,16 +1063,17 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                 >
                   <template #prefix>
                     <el-dropdown trigger="click" placement="bottom-start" @command="cmd => setQtyMode(t, cmd)">
-                      <button
-                        type="button"
-                        class="in-prefix mode-prefix"
-                        :title="t.qtyMode === 'amount' ? '当前按金额输入，点击切换为数量' : '当前按数量输入，点击切换为金额'"
-                        :aria-label="t.qtyMode === 'amount' ? '输入类型：金额，点击切换' : '输入类型：数量，点击切换'"
-                        @mousedown.prevent
-                      >
-                        {{ t.qtyMode === 'amount' ? '额' : '量' }}
-                        <svg viewBox="0 0 10 10" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
-                      </button>
+                      <el-tooltip :content="t.qtyMode === 'amount' ? '当前按金额输入，点击切换为数量' : '当前按数量输入，点击切换为金额'" placement="top" :show-after="300">
+                        <button
+                          type="button"
+                          class="in-prefix mode-prefix"
+                          :aria-label="t.qtyMode === 'amount' ? '输入类型：金额，点击切换' : '输入类型：数量，点击切换'"
+                          @mousedown.prevent
+                        >
+                          {{ t.qtyMode === 'amount' ? '额' : '量' }}
+                          <svg viewBox="0 0 10 10" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
+                        </button>
+                      </el-tooltip>
                       <template #dropdown>
                         <el-dropdown-menu>
                           <el-dropdown-item command="qty">数量（份/股）</el-dropdown-item>
@@ -1072,12 +1084,18 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                   </template>
                   <template #suffix>
                     <span class="spin">
-                      <button type="button" class="spin-btn" tabindex="-1" :title="`${t.qtyMode === 'amount' ? '金额' : '数量'} +1`" :aria-label="`${t.qtyMode === 'amount' ? '金额' : '数量'}增加 1`" @mousedown.prevent @click="stepNum(t, 'qty', 1)">
-                        <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,6.5 5,3.5 8,6.5" /></svg>
-                      </button>
-                      <button type="button" class="spin-btn" tabindex="-1" :title="`${t.qtyMode === 'amount' ? '金额' : '数量'} -1`" :aria-label="`${t.qtyMode === 'amount' ? '金额' : '数量'}减少 1`" :disabled="!canDec(t.qty)" @mousedown.prevent @click="stepNum(t, 'qty', -1)">
-                        <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
-                      </button>
+                      <el-tooltip :content="`${t.qtyMode === 'amount' ? '金额' : '数量'} +1`" placement="top" :show-after="300">
+                        <button type="button" class="spin-btn" tabindex="-1" :aria-label="`${t.qtyMode === 'amount' ? '金额' : '数量'}增加 1`" @mousedown.prevent @click="stepNum(t, 'qty', 1)">
+                          <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,6.5 5,3.5 8,6.5" /></svg>
+                        </button>
+                      </el-tooltip>
+                      <el-tooltip :content="`${t.qtyMode === 'amount' ? '金额' : '数量'} -1`" placement="top" :show-after="300">
+                        <span class="tip-wrap">
+                          <button type="button" class="spin-btn" tabindex="-1" :aria-label="`${t.qtyMode === 'amount' ? '金额' : '数量'}减少 1`" :disabled="!canDec(t.qty)" @mousedown.prevent @click="stepNum(t, 'qty', -1)">
+                            <svg viewBox="0 0 10 10" width="8" height="8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
+                          </button>
+                        </span>
+                      </el-tooltip>
                     </span>
                   </template>
                 </el-input>
@@ -1097,7 +1115,9 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                   <span v-else class="muted">—</span>
                 </div>
 
-                <button type="button" class="icon-btn tip" aria-label="删除这笔交易" data-tip="删除这笔交易" @click="removeTrade(g, t.id)">×</button>
+                <el-tooltip content="删除这笔交易" placement="top" :show-after="300">
+                  <button type="button" class="icon-btn" aria-label="删除这笔交易" @click="removeTrade(g, t.id)">×</button>
+                </el-tooltip>
               </div>
 
               <div v-if="expandedTradeId === t.id" class="trade-meta">
@@ -1270,47 +1290,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   cursor: pointer;
 }
 
-.tip {
-  position: relative;
-}
-
-.tip::after {
-  content: attr(data-tip);
-  position: absolute;
-  left: 50%;
-  bottom: calc(100% + 6px);
-  transform: translateX(-50%);
-  z-index: 60;
-  padding: 3px 8px;
-  border-radius: 6px;
-  background: #303133;
-  color: #fff;
-  font-size: 11px;
-  font-weight: 500;
-  line-height: 1.5;
-  white-space: nowrap;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.12s;
-}
-
-.tip.tip-down::after {
-  bottom: auto;
-  top: calc(100% + 6px);
-}
-
-/* 靠右的按钮 tooltip 向右对齐，避免隐藏状态撑出横向滚动条 */
-.toolbar-right .tip::after,
-.more-btn.tip::after,
-.icon-btn.tip::after {
-  left: auto;
-  right: 0;
-  transform: none;
-}
-
-.tip:hover::after,
-.tip:focus-visible::after {
-  opacity: 1;
+.tip-wrap {
+  display: inline-flex;
 }
 
 .tool-icon {

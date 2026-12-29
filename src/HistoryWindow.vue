@@ -100,7 +100,9 @@ onBeforeUnmount(() => {
               <el-button text size="small" type="danger">清空历史</el-button>
             </template>
           </el-popconfirm>
-          <button type="button" class="hw-close" title="关闭" aria-label="关闭历史交易记录" @click="closeWindow">×</button>
+          <el-tooltip content="关闭" placement="bottom-end" :show-after="200">
+            <button type="button" class="hw-close" aria-label="关闭历史交易记录" @click="closeWindow">×</button>
+          </el-tooltip>
         </div>
       </header>
       <div v-if="loading" class="history-empty">加载中…</div>

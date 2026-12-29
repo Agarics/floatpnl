@@ -52,7 +52,9 @@ const trendOf = (d: Decimal | null | undefined) => (!d ? '' : d.gt(0) ? 'up' : d
           <span v-if="it.result?.kind === 'ok'" class="pill" :class="trendOf(it.result.amount)">
             {{ formatSigned(it.result.pct, 2, true) }}%
           </span>
-          <button type="button" class="history-del" title="删除这条记录" aria-label="删除这条历史记录" @click="emit('remove', it.index)">×</button>
+          <el-tooltip content="删除这条记录" placement="top" :show-after="300">
+            <button type="button" class="history-del" aria-label="删除这条历史记录" @click="emit('remove', it.index)">×</button>
+          </el-tooltip>
         </div>
         <div class="history-meta">
           <span class="history-side" :class="it.trade.baseSide === 'buy' ? 'buy' : 'sell'">
