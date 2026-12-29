@@ -119,6 +119,9 @@ onBeforeUnmount(() => {
   padding: 8px;
   display: flex;
   flex-direction: column;
+  background: linear-gradient(180deg, #f7f8fc 0%, #eef1f8 100%);
+  border-radius: 14px;
+  overflow: hidden;
 }
 
 .hw-panel {

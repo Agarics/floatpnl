@@ -406,6 +406,7 @@ async function openHistory() {
       center: true,
       resizable: true,
       decorations: false,
+      transparent: true,
       shadow: true,
     })
   } catch {
