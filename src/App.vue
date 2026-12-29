@@ -606,6 +606,10 @@ async function togglePin() {
   } catch { /* 设置失败保持原状态 */ }
 }
 
+function hideWindow() {
+  getCurrentWindow().hide().catch(() => {})
+}
+
 // ---- 图表浮层（分时 / 日线 / 周线 / 年线，ECharts 绘制） ----
 interface ChartEntry { state: 'loading' | 'ok' | 'error'; at: number; points: MinutePoint[]; bars: KlineBar[] }
 const charts = ref<Record<string, ChartEntry>>({})
@@ -827,6 +831,9 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   <div ref="pageEl" class="page" :class="{ 'is-desktop': isDesktop, 'mac-overlay': isMacDesktop }" @pointerdown="onDragPointerDown" @mouseenter="onChartEnterPage" @mouseleave="onChartLeavePage">
     <section class="panel" data-drag-region>
       <div class="toolbar" data-drag-region>
+        <el-tooltip :content="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'" placement="bottom" :show-after="200">
+          <span class="quote-msg toolbar-clock" data-drag-region>{{ clock }} · {{ autoOn ? '自动' : '休市' }}</span>
+        </el-tooltip>
         <div class="toolbar-right">
           <el-tooltip :content="historyCount ? `历史记录 · ${historyCount} 笔` : '历史记录'" placement="bottom" :show-after="200">
             <button
@@ -853,9 +860,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             >Σ</button>
           </el-tooltip>
           <span v-if="loadState === 'error'" class="quote-msg err" data-drag-region>行情更新失败</span>
-          <el-tooltip v-else :content="autoOn ? '交易时段，每秒自动刷新' : '非交易时段，不自动刷新；可点刷新手动更新'" placement="bottom" :show-after="200">
-            <span class="quote-msg" data-drag-region>{{ clock }} · {{ autoOn ? '自动' : '休市' }}</span>
-          </el-tooltip>
           <el-tooltip content="刷新行情" placement="bottom" :show-after="200">
             <span class="tip-wrap">
               <button
@@ -884,6 +888,18 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             >
               <svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true">
                 <path d="M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z" />
+              </svg>
+            </button>
+          </el-tooltip>
+          <el-tooltip v-if="isDesktop" content="隐藏窗口" placement="bottom" :show-after="200">
+            <button
+              type="button"
+              class="tool-icon hide-btn"
+              aria-label="隐藏窗口"
+              @click="hideWindow"
+            >
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                <path d="M5 12h14" />
               </svg>
             </button>
           </el-tooltip>
@@ -1280,6 +1296,12 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   display: flex;
   align-items: center;
   gap: 5px;
+}
+
+.toolbar-clock {
+  margin-right: auto;
+  font-size: 12.5px;
+  color: #5b6170;
 }
 
 .page.is-desktop .toolbar {
