@@ -11,6 +11,7 @@ export interface Store {
   init(fallback: () => { groups: Group[]; history: HistoryTrade[] }): Promise<{ groups: Group[]; history: HistoryTrade[] }>
   saveGroups(groups: Group[]): Promise<void>
   saveHistory(history: HistoryTrade[]): Promise<void>
+  readHistory(): Promise<HistoryTrade[]>
 }
 
 export function createStore(exec: SqlExecutor): Store {
@@ -77,6 +78,11 @@ export function createStore(exec: SqlExecutor): Store {
           if (rows.length) await tx.insert(historyTable).values(rows as HistoryRow[])
         })
       })
+    },
+
+    async readHistory() {
+      const rows = await db.select().from(historyTable).orderBy(historyTable.id)
+      return rowsToHistory(rows as unknown as HistoryRow[])
     },
   }
 }

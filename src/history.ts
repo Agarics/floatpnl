@@ -81,3 +81,21 @@ export function archiveOldTrades<T extends GroupLike>(
   })
   return { groups: next, archived }
 }
+
+// 解析 localStorage/旧数据里的历史记录数组（过滤非法字段并补默认值）
+export function parseHistoryList(raw: unknown): HistoryTrade[] {
+  if (!Array.isArray(raw)) return []
+  const asSide = (v: unknown): Side => (v === 'sell' ? 'sell' : 'buy')
+  return raw.map((h: Record<string, unknown>) => ({
+    date: String(h?.date ?? ''),
+    code: String(h?.code ?? ''),
+    name: String(h?.name ?? ''),
+    baseSide: asSide(h?.baseSide),
+    basePrice: String(h?.basePrice ?? ''),
+    qty: typeof h?.qty === 'string' ? h.qty : '1',
+    qtyMode: h?.qtyMode === 'amount' ? 'amount' as const : 'qty' as const,
+    time: String(h?.time ?? ''),
+    note: String(h?.note ?? ''),
+    price: String(h?.price ?? ''),
+  }))
+}

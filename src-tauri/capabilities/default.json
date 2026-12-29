@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "主窗口默认能力：核心窗口操作 + 置顶 / 自适应尺寸 / 拖动（位置与缩放）；本地 SQLite 数据库读写",
+  "description": "主窗口默认能力：核心窗口操作 + 置顶 / 自适应尺寸 / 拖动（位置与缩放）/ 打开历史窗口；本地 SQLite 数据库读写",
   "windows": [
     "main"
   ],
@@ -14,6 +14,9 @@
     "core:window:allow-outer-position",
     "core:window:allow-scale-factor",
     "sql:default",
-    "sql:allow-execute"
+    "sql:allow-execute",
+    "core:webview:allow-create-webview-window",
+    "core:window:allow-show",
+    "core:window:allow-set-focus"
   ]
 }

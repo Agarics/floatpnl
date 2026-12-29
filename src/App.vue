@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useDebounceFn, useDocumentVisibility, useIntervalFn, useResizeObserver } from '@vueuse/core'
 import { isTauri } from '@tauri-apps/api/core'
+import { emit, listen } from '@tauri-apps/api/event'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatDecimal, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
 import { fetchIntraday, fetchKline, fetchMarketOverview, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type ChartPeriod, type KlineBar, type MarketOverview, type MinutePoint, type Quote, type StockHit } from './quotes'
 import StockChart from './StockChart.vue'
-import { archiveOldTrades, localDate, shiftDate, type HistoryTrade } from './history'
-import { initDb, saveGroups, saveHistory } from './db'
+import HistoryList from './HistoryList.vue'
+import { archiveOldTrades, localDate, parseHistoryList, shiftDate, type HistoryTrade } from './history'
+import { initDb, readHistory, saveGroups, saveHistory } from './db'
 import { bumpNextId, type Group, type Trade } from './db/mapping'
 
 type QuoteState = 'ok' | 'empty' | 'loading' | 'badcode' | 'notfound' | 'error'
@@ -159,21 +161,7 @@ let dbOk = false
 
 function loadHistory(): HistoryTrade[] {
   try {
-    const raw = localStorage.getItem(HISTORY_KEY)
-    const arr = raw ? JSON.parse(raw) : []
-    if (!Array.isArray(arr)) return []
-    return arr.map((h: Record<string, unknown>) => ({
-      date: String(h.date ?? ''),
-      code: String(h.code ?? ''),
-      name: String(h.name ?? ''),
-      baseSide: asSide(h.baseSide, 'buy'),
-      basePrice: String(h.basePrice ?? ''),
-      qty: typeof h.qty === 'string' ? h.qty : '1',
-      qtyMode: h.qtyMode === 'amount' ? 'amount' as const : 'qty' as const,
-      time: String(h.time ?? ''),
-      note: String(h.note ?? ''),
-      price: String(h.price ?? ''),
-    }))
+    return parseHistoryList(JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]'))
   } catch {
     return []
   }
@@ -385,38 +373,75 @@ function archiveOld() {
   if (!res.archived.length) return
   groups.value = res.groups
   history.value = [...res.archived, ...history.value]
+  // 通知已打开的历史独立窗口刷新
+  if (isDesktop) emit('history-changed', 'main').catch(() => {})
 }
 
-// ---- 历史交易记录 ----
+// ---- 历史交易记录：桌面端打开独立窗口，网页端使用弹窗 ----
 const historyVisible = ref(false)
 const historyCount = computed(() => history.value.length)
-const historyGroups = computed(() => {
-  const map = new Map<string, { date: string; total: Decimal | null; cost: Decimal; items: { trade: HistoryTrade; result: ReturnType<typeof calcTrade> | null; index: number }[] }>()
-  history.value.forEach((h, index) => {
-    let g = map.get(h.date)
-    if (!g) {
-      g = { date: h.date, total: null, cost: new Decimal(0), items: [] }
-      map.set(h.date, g)
+let unlistenHistory: (() => void) | null = null
+
+async function openHistory() {
+  if (!isDesktop) {
+    historyVisible.value = true
+    return
+  }
+  try {
+    const { WebviewWindow } = await import('@tauri-apps/api/webviewWindow')
+    const existing = await WebviewWindow.getByLabel('history')
+    if (existing) {
+      await existing.show()
+      await existing.setFocus()
+      return
     }
-    const result = h.price ? calcTrade(h.basePrice, h.baseSide, h.price, h.qty, h.qtyMode) : null
-    g.items.push({ trade: h, result, index })
-    if (result?.kind === 'ok') {
-      g.total = (g.total ?? new Decimal(0)).plus(result.amount)
-      g.cost = g.cost.plus(result.cost)
-    }
-  })
-  return [...map.values()]
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .map(g => ({ ...g, pct: g.total && !g.cost.isZero() ? g.total.div(g.cost).times(100) : null }))
+    new WebviewWindow('history', {
+      url: 'index.html?view=history',
+      title: '历史交易记录 · 浮盈',
+      width: 520,
+      height: 560,
+      minWidth: 420,
+      minHeight: 360,
+      center: true,
+      resizable: true,
+    })
+  } catch {
+    historyVisible.value = true
+  }
+}
+
+async function notifyHistoryChanged() {
+  if (isDesktop) emit('history-changed', 'history').catch(() => {})
+}
+
+async function removeHistory(index: number) {
+  history.value.splice(index, 1)
+  await notifyHistoryChanged()
+}
+
+async function clearHistory() {
+  history.value = []
+  await notifyHistoryChanged()
+}
+
+onMounted(async () => {
+  if (!isDesktop) return
+  try {
+    unlistenHistory = await listen<string>('history-changed', async e => {
+      if (e.payload !== 'history') return
+      if (dbOk) {
+        try { history.value = await readHistory() } catch { /* 忽略 */ }
+      } else {
+        history.value = loadHistory()
+      }
+    })
+  } catch { /* 忽略 */ }
 })
 
-function removeHistory(index: number) {
-  history.value.splice(index, 1)
-}
-
-function clearHistory() {
-  history.value = []
-}
+onBeforeUnmount(() => {
+  unlistenHistory?.()
+  historyDialogRo?.disconnect()
+})
 
 const hintOf = (gv: GroupView) => HINTS[gv.qstate]
 const isErrHint = (gv: GroupView) => gv.qstate === 'badcode' || gv.qstate === 'notfound' || gv.qstate === 'error'
@@ -821,7 +846,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             class="tool-icon tip tip-down"
             :data-tip="historyCount ? `历史记录 · ${historyCount} 笔` : '历史记录'"
             aria-label="历史交易记录"
-            @click="historyVisible = true"
+            @click="openHistory"
           >
             <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 12a9 9 0 1 0 2.6-6.3" />
@@ -1158,41 +1183,8 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
     </section>
 
     <el-dialog v-model="historyVisible" title="历史交易记录" width="min(490px, 92vw)" align-center append-to-body class="history-dialog">
-      <div v-if="!historyGroups.length" class="history-empty">暂无历史记录</div>
-      <div v-else class="history-list">
-        <section v-for="hg in historyGroups" :key="hg.date" class="history-day">
-          <header class="history-day-head">
-            <span class="history-date">{{ hg.date }}</span>
-            <span class="history-total">
-              合计
-              <b class="num" :class="trendOf(hg.total)">{{ hg.total ? formatSigned(hg.total, 6) : '—' }}</b>
-              <b v-if="hg.pct" class="num" :class="trendOf(hg.pct)">({{ formatSigned(hg.pct, 2, true) }}%)</b>
-            </span>
-          </header>
-          <div v-for="it in hg.items" :key="it.index" class="history-item">
-            <div class="history-top">
-              <span class="history-time">{{ it.trade.time || '--:--' }}</span>
-              <span class="history-name" :title="it.trade.name">{{ it.trade.name || it.trade.code }}</span>
-              <span v-if="it.trade.name" class="history-code">{{ it.trade.code }}</span>
-              <span class="history-pnl num" :class="trendOf(it.result?.kind === 'ok' ? it.result.amount : null)">
-                {{ it.result?.kind === 'ok' ? formatSigned(it.result.amount, 6) : '—' }}
-              </span>
-              <span v-if="it.result?.kind === 'ok'" class="pill" :class="trendOf(it.result.amount)">
-                {{ formatSigned(it.result.pct, 2, true) }}%
-              </span>
-              <button type="button" class="history-del" title="删除这条记录" aria-label="删除这条历史记录" @click="removeHistory(it.index)">×</button>
-            </div>
-            <div class="history-meta">
-              <span class="history-side" :class="it.trade.baseSide === 'buy' ? 'buy' : 'sell'">
-                {{ it.trade.baseSide === 'buy' ? '买入' : '卖出' }} {{ it.trade.basePrice }}
-              </span>
-              <span>{{ it.trade.qtyMode === 'amount' ? '额' : '量' }} {{ it.trade.qty }}</span>
-              <span v-if="it.trade.note" class="history-note">{{ it.trade.note }}</span>
-              <span v-if="it.trade.price">归档价 {{ formatPrice(it.trade.price) }}</span>
-            </div>
-          </div>
-        </section>
-      </div>
+      <div v-if="!historyCount" class="history-empty">暂无历史记录</div>
+      <HistoryList v-else :items="history" @remove="removeHistory" />
       <template #footer>
         <div class="history-foot">
           <el-popconfirm v-if="historyCount" title="确定清空全部历史记录？" confirm-button-text="清空" cancel-button-text="取消" @confirm="clearHistory">
@@ -1959,139 +1951,6 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   text-align: center;
   color: #9aa0b0;
   font-size: 13px;
-}
-
-.history-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 250px;
-  overflow-y: auto;
-  padding-right: 2px;
-}
-
-.history-day {
-  border: 1px solid #f0f1f6;
-  border-radius: 10px;
-  padding: 7px 10px 4px;
-}
-
-.history-day-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 2px;
-}
-
-.history-date {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #1f2430;
-}
-
-.history-total {
-  font-size: 11.5px;
-  color: #7b8194;
-}
-
-.history-item {
-  padding: 6px 0;
-  border-top: 1px solid #f5f6fa;
-}
-
-.history-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.history-time {
-  flex: none;
-  color: #9aa0b0;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-}
-
-.history-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: #1f2430;
-}
-
-.history-code {
-  flex: none;
-  color: #9aa0b0;
-  font-size: 11px;
-}
-
-.history-side {
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.history-side.buy { color: #b42318; }
-.history-side.sell { color: #067647; }
-
-.history-pnl {
-  flex: none;
-  margin-left: auto;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-
-.history-top .pill {
-  flex: none;
-  padding: 1px 6px;
-  font-size: 11px;
-}
-
-.history-meta {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  margin-top: 3px;
-  font-size: 11px;
-  color: #8a90a0;
-}
-
-.history-meta > span + span::before {
-  content: '·';
-  margin-right: 6px;
-  color: #c2c8d6;
-}
-
-.history-note {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 110px;
-}
-
-.history-del {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: #c2c8d6;
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-  transition: color 0.12s, background 0.12s;
-}
-
-.history-del:hover {
-  color: #b42318;
-  background: #fee4e2;
 }
 
 .history-foot {

@@ -68,3 +68,8 @@ export function saveHistory(history: HistoryTrade[]): Promise<void> {
   if (!ready || !store) return Promise.resolve()
   return store.saveHistory(history)
 }
+
+export async function readHistory(): Promise<HistoryTrade[]> {
+  if (!ready || !store) return []
+  return store.readHistory()
+}

@@ -1,5 +1,7 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import HistoryWindow from './HistoryWindow.vue'
 import './style.css'
 
-createApp(App).mount('#app')
+const isHistoryView = new URLSearchParams(location.search).get('view') === 'history'
+createApp(isHistoryView ? HistoryWindow : App).mount('#app')

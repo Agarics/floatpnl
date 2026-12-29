@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { archiveOldTrades, archivePrice, localDate, shiftDate } from './history'
+import { archiveOldTrades, archivePrice, localDate, parseHistoryList, shiftDate } from './history'
 
 const trade = (date: string, over: Partial<{ baseSide: 'buy' | 'sell'; basePrice: string; qty: string; time: string; note: string }> = {}) => ({
   date, baseSide: 'buy' as const, basePrice: '0.72', qty: '100', qtyMode: 'qty' as const, time: '10:00', note: '', ...over,
@@ -48,5 +48,14 @@ describe('archiveOldTrades', () => {
     expect(r2.archived[0].price).toBe('')
     const r3 = archiveOldTrades(r2.groups, '2026-12-29', () => undefined, () => '')
     expect(r3.archived).toEqual([])
+  })
+})
+
+describe('parseHistoryList', () => {
+  it('解析历史数组并补默认值，非数组返回空', () => {
+    expect(parseHistoryList(null)).toEqual([])
+    expect(parseHistoryList([{ date: '2026-12-28', code: '512480', baseSide: 'sell', basePrice: '0.727', price: '0.718' }])).toEqual([
+      { date: '2026-12-28', code: '512480', name: '', baseSide: 'sell', basePrice: '0.727', qty: '1', qtyMode: 'qty', time: '', note: '', price: '0.718' },
+    ])
   })
 })
