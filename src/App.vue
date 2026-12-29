@@ -692,6 +692,38 @@ const WIN_WIDTH = 560
 let fitRaf = 0
 let lastFitH = 0
 
+// 历史弹窗按实际高度撑开窗口（空态或内容少时不产生大片空白）
+const historyDialogH = ref(0)
+let historyDialogEl: HTMLElement | null = null
+let historyDialogRo: ResizeObserver | null = null
+
+async function syncHistoryDialog() {
+  await nextTick()
+  const el = document.querySelector('.history-dialog') as HTMLElement | null
+  if (!el || !historyVisible.value) {
+    historyDialogRo?.disconnect()
+    historyDialogRo = null
+    historyDialogEl = null
+    historyDialogH.value = 0
+    fitWindow()
+    return
+  }
+  if (el !== historyDialogEl) {
+    historyDialogRo?.disconnect()
+    historyDialogEl = el
+    historyDialogRo = new ResizeObserver(() => {
+      const h = el.getBoundingClientRect().height
+      if (Math.abs(h - historyDialogH.value) >= 1) {
+        historyDialogH.value = h
+        fitWindow()
+      }
+    })
+    historyDialogRo.observe(el)
+  }
+  historyDialogH.value = el.getBoundingClientRect().height
+  fitWindow()
+}
+
 function fitWindow() {
   if (!isDesktop) return
   cancelAnimationFrame(fitRaf)
@@ -700,10 +732,10 @@ function fitWindow() {
     if (!el) return
     const maxH = Math.max(240, (window.screen.availHeight || 900) - 80)
     const baseH = Math.ceil(el.getBoundingClientRect().height) + 1
-    // 名称联想预留下拉空间；历史弹窗至少撑到能完整显示
     const extra = suggestForId.value && suggestions.value.length ? 236 : 0
+    const dialogH = historyVisible.value ? Math.ceil(historyDialogH.value) + 20 : 0
     const h = Math.min(
-      historyVisible.value ? Math.max(baseH, 400) : baseH + extra,
+      historyVisible.value ? Math.max(baseH, dialogH) : baseH + extra,
       maxH,
     )
     if (Math.abs(h - lastFitH) < 1) return
@@ -715,7 +747,8 @@ function fitWindow() {
 }
 
 useResizeObserver(pageEl, fitWindow)
-watch([suggestForId, suggestions, historyVisible], fitWindow)
+watch([suggestForId, suggestions], fitWindow)
+watch(historyVisible, () => { syncHistoryDialog() })
 onMounted(fitWindow)
 
 // 价格/数量用纯文本输入：保留原始字符串（尾随 0、长小数不丢），只保留数字与小数点
