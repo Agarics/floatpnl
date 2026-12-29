@@ -10,4 +10,7 @@ export default defineConfig({
     Components({ resolvers: [ElementPlusResolver()], dts: false }),
   ],
   base: './',
+  optimizeDeps: {
+    exclude: ['@sqlite.org/sqlite-wasm'],
+  },
 })
