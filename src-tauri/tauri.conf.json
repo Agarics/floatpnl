@@ -24,8 +24,8 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' https://smartbox.gtimg.cn; connect-src 'self' https://qt.gtimg.cn; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
-      "devCsp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://smartbox.gtimg.cn; connect-src 'self' ws://localhost:5173 http://localhost:5173 https://qt.gtimg.cn; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:"
+      "csp": "default-src 'self'; script-src 'self' https://smartbox.gtimg.cn; connect-src 'self' https://qt.gtimg.cn https://web.ifzq.gtimg.cn; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:",
+      "devCsp": "default-src 'self' 'unsafe-inline' 'unsafe-eval' data: blob:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://smartbox.gtimg.cn; connect-src 'self' ws://localhost:5173 http://localhost:5173 https://qt.gtimg.cn https://web.ifzq.gtimg.cn; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:"
     }
   },
   "bundle": {

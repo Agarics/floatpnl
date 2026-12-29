@@ -27,3 +27,8 @@ strip = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+
+[profile.release.build-override]
+opt-level = 3
+codegen-units = 16
+strip = false

@@ -5,7 +5,8 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
-import { fetchQuotes, isTradingTime, normalizeCode, searchStocks, type Quote, type StockHit } from './quotes'
+import { fetchIntraday, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type MinutePoint, type Quote, type StockHit } from './quotes'
+import IntradayChart from './IntradayChart.vue'
 import { archiveOldTrades, localDate, shiftDate, type HistoryTrade } from './history'
 import { initDb, saveGroups, saveHistory } from './db'
 import { bumpNextId, type Group, type Trade } from './db/mapping'
@@ -603,6 +604,43 @@ async function togglePin() {
   } catch { /* 设置失败保持原状态 */ }
 }
 
+// ---- 分时图（悬停组头统计区显示） ----
+interface IntradayEntry { state: 'loading' | 'ok' | 'error'; points: MinutePoint[]; at: number }
+const intraday = ref<Record<string, IntradayEntry>>({})
+const chartOpen = ref<string | null>(null)
+const isHkCode = (code: string) => normalizeCode(code)?.startsWith('hk') ?? false
+const intradayOf = (code: string) => {
+  const n = normalizeCode(code)
+  return n ? intraday.value[n] : undefined
+}
+const chartState = (code: string): 'loading' | 'ok' | 'error' => intradayOf(code)?.state ?? 'loading'
+const intradayPoints = (code: string) => intradayOf(code)?.points ?? []
+
+async function loadIntraday(code: string) {
+  const norm = normalizeCode(code)
+  if (!norm) return
+  const cur = intraday.value[norm]
+  if (cur && cur.state === 'ok' && Date.now() - cur.at < 15000) return
+  intraday.value = { ...intraday.value, [norm]: { state: 'loading', points: cur?.points ?? [], at: cur?.at ?? 0 } }
+  try {
+    const points = await fetchIntraday(norm)
+    intraday.value = { ...intraday.value, [norm]: { state: 'ok', points, at: Date.now() } }
+  } catch {
+    intraday.value = { ...intraday.value, [norm]: { state: 'error', points: [], at: 0 } }
+  }
+}
+
+function onChartShow(code: string) {
+  const norm = normalizeCode(code)
+  if (!norm) return
+  chartOpen.value = norm
+  loadIntraday(code)
+}
+
+function onChartHide(code: string) {
+  if (chartOpen.value === normalizeCode(code)) chartOpen.value = null
+}
+
 // ---- 桌面浮窗：窗口高度随内容自适应，宽度固定；名称联想展开时预留底部空间 ----
 const pageEl = ref<HTMLElement | null>(null)
 const WIN_WIDTH = 560
@@ -618,8 +656,9 @@ function fitWindow() {
     const maxH = Math.max(240, (window.screen.availHeight || 900) - 80)
     const baseH = Math.ceil(el.getBoundingClientRect().height) + 1
     // 名称联想预留下拉空间；历史弹窗至少撑到能完整显示
+    const extra = (suggestForId.value && suggestions.value.length ? 236 : 0) + (chartOpen.value ? 236 : 0)
     const h = Math.min(
-      historyVisible.value ? Math.max(baseH, 400) : baseH + (suggestForId.value && suggestions.value.length ? 236 : 0),
+      historyVisible.value ? Math.max(baseH, 400) : baseH + extra,
       maxH,
     )
     if (Math.abs(h - lastFitH) < 1) return
@@ -631,7 +670,7 @@ function fitWindow() {
 }
 
 useResizeObserver(pageEl, fitWindow)
-watch([suggestForId, suggestions, historyVisible], fitWindow)
+watch([suggestForId, suggestions, historyVisible, chartOpen], fitWindow)
 onMounted(fitWindow)
 
 // 价格/数量用纯文本输入：保留原始字符串（尾随 0、长小数不丢），只保留数字与小数点
@@ -802,29 +841,61 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
               </div>
             </div>
 
-            <div class="group-stats">
-              <div class="stat">
-                <span class="stat-label">现价</span>
-                <span class="stat-value">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
+            <el-popover
+              trigger="hover"
+              placement="bottom"
+              :width="300"
+              :show-after="220"
+              :hide-after="120"
+              popper-class="intraday-pop"
+              @show="onChartShow(g.code)"
+              @hide="onChartHide(g.code)"
+            >
+              <template #reference>
+              <div class="group-stats">
+                <div class="stat">
+                  <span class="stat-label">现价</span>
+                  <span class="stat-value">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
+                </div>
+                <div
+                  v-if="groupViews[gi].day"
+                  class="stat"
+                  :title="`今日涨跌（相对昨收 ${formatPrice(groupViews[gi].quote!.prevClose)}）：涨跌额 ${formatSigned(groupViews[gi].day!.diff, 6)}，涨跌幅 ${formatSigned(groupViews[gi].day!.pct, 2, true)}%`"
+                >
+                  <span class="stat-label">今日</span>
+                  <span class="stat-value num" :class="trendOf(groupViews[gi].day!.pct)">
+                    {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
+                  </span>
+                </div>
+                <div v-if="showTotals" class="stat" title="累计盈亏金额 = Σ(卖出金额 − 买入金额)；累计收益率 = 累计金额 ÷ Σ 买入金额">
+                  <span class="stat-label">累计</span>
+                  <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
+                    {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
+                    <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
+                  </span>
+                </div>
               </div>
-              <div
-                v-if="groupViews[gi].day"
-                class="stat"
-                :title="`今日涨跌（相对昨收 ${formatPrice(groupViews[gi].quote!.prevClose)}）：涨跌额 ${formatSigned(groupViews[gi].day!.diff, 6)}，涨跌幅 ${formatSigned(groupViews[gi].day!.pct, 2, true)}%`"
-              >
-                <span class="stat-label">今日</span>
-                <span class="stat-value num" :class="trendOf(groupViews[gi].day!.pct)">
-                  {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
-                </span>
+              </template>
+              <div class="intraday">
+                <div class="intraday-head">
+                  <span class="intraday-name">{{ groupViews[gi].quote?.name || g.code.trim() || '—' }}</span>
+                  <span v-if="g.code.trim()" class="intraday-code">{{ normalizeCode(g.code) || g.code.trim() }}</span>
+                  <span class="intraday-price num">{{ groupViews[gi].quote ? formatPrice(groupViews[gi].quote!.price) : '—' }}</span>
+                  <span v-if="groupViews[gi].day" class="intraday-pct num" :class="trendOf(groupViews[gi].day!.pct)">
+                    {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
+                  </span>
+                </div>
+                <IntradayChart
+                  v-if="intradayPoints(g.code).length"
+                  :points="intradayPoints(g.code)"
+                  :prev-close="groupViews[gi].quote?.prevClose || ''"
+                  :hk="isHkCode(g.code)"
+                />
+                <div v-else-if="chartState(g.code) === 'error'" class="intraday-empty">分时数据获取失败</div>
+                <div v-else-if="chartState(g.code) === 'ok'" class="intraday-empty">暂无分时数据</div>
+                <div v-else class="intraday-empty">加载中…</div>
               </div>
-              <div v-if="showTotals" class="stat" title="累计盈亏金额 = Σ(卖出金额 − 买入金额)；累计收益率 = 累计金额 ÷ Σ 买入金额">
-                <span class="stat-label">累计</span>
-                <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
-                  {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
-                  <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
-                </span>
-              </div>
-            </div>
+            </el-popover>
 
             <el-dropdown trigger="click" placement="bottom-end" @command="cmd => onGroupCommand(g, cmd)">
               <button type="button" class="tool-icon more-btn tip tip-down" data-tip="更多操作" aria-label="更多操作">
@@ -1706,6 +1777,51 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   color: #a6acbb;
   font-size: 12.5px;
   white-space: nowrap;
+}
+
+.intraday-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  margin-bottom: 4px;
+  min-width: 0;
+}
+
+.intraday-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #1f2430;
+}
+
+.intraday-code {
+  flex: none;
+  font-size: 10.5px;
+  color: #9aa0b0;
+}
+
+.intraday-price {
+  flex: none;
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1f2430;
+}
+
+.intraday-pct {
+  flex: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.intraday-empty {
+  padding: 26px 0 22px;
+  text-align: center;
+  color: #9aa0b0;
+  font-size: 12px;
 }
 
 .history-empty {

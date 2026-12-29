@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTradingTime, normalizeCode, parseSmartboxHint, parseTencentResponse } from './quotes'
+import { isTradingTime, normalizeCode, parseMinuteData, parseSmartboxHint, parseTencentResponse } from './quotes'
 
 describe('normalizeCode', () => {
   it('6 位数字自动识别沪 / 深 / 北交所', () => {
@@ -84,6 +84,22 @@ describe('parseSmartboxHint', () => {
     expect(hits.map(h => normalizeCode(h.code))).toEqual(['sh512480', 'hk03193']);
   });
 });
+
+describe('parseMinuteData', () => {
+  it('解析分时行：时间 HHMM + 成交价，忽略非法行', () => {
+    const json = { data: { sh512480: { data: { data: ['0930 0.721 21083 1520084.00', '0931 0.723 144251 10404742.00', 'bad', '0932 -1 1 1', '0933'] } } } }
+    expect(parseMinuteData(json, 'sh512480')).toEqual([
+      { t: '0930', price: '0.721' },
+      { t: '0931', price: '0.723' },
+    ])
+  })
+
+  it('缺数据或结构异常返回空数组', () => {
+    expect(parseMinuteData(null, 'sh512480')).toEqual([])
+    expect(parseMinuteData({}, 'sh512480')).toEqual([])
+    expect(parseMinuteData({ data: {} }, 'sh512480')).toEqual([])
+  })
+})
 
 describe('parseTencentResponse', () => {
   const line = 'v_sh512480="1~半导体ETF国联安~512480~0.727~0.728~0.723~7302609~3773151~3529437~0.726~31518~0.725~82123~0.724~60578~0.723~75004~0.722~28843~0.727~1647~0.728~86823~0.729~101091~0.730~113416~0.731~66266~~20261228112248~-0.001~-0.14~0.734~0.714~0.727/7302609/527502276~";'

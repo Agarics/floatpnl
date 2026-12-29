@@ -127,6 +127,33 @@ export function searchStocks(query: string): Promise<StockHit[]> {
   })
 }
 
+export interface MinutePoint {
+  t: string      // HHMM
+  price: string  // 成交价（原始十进制字符串）
+}
+
+// 解析腾讯分时接口：data[code].data.data = ["0930 0.721 21083 1520084.00", ...]
+export function parseMinuteData(json: unknown, code: string): MinutePoint[] {
+  const node = (json as { data?: Record<string, { data?: { data?: unknown } }> } | null)?.data?.[code]?.data?.data
+  if (!Array.isArray(node)) return []
+  const out: MinutePoint[] = []
+  for (const row of node) {
+    if (typeof row !== 'string') continue
+    const [t, price] = row.split(' ')
+    if (!/^\d{4}$/.test(t ?? '') || !/^\d+(\.\d+)?$/.test(price ?? '')) continue
+    out.push({ t: t!, price: price! })
+  }
+  return out
+}
+
+// 拉取当日分时数据（code 为规范化代码，如 sh512480 / hk00700）
+export async function fetchIntraday(code: string): Promise<MinutePoint[]> {
+  const { data } = await http.get('https://web.ifzq.gtimg.cn/appstock/app/minute/query', {
+    params: { code },
+  })
+  return parseMinuteData(data, code)
+}
+
 export async function fetchQuotes(codes: string[]): Promise<Record<string, Quote>> {
   if (!codes.length) return {}
   // 腾讯接口返回 GBK 编码文本：按二进制取回再解码
