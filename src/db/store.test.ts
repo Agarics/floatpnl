@@ -4,7 +4,14 @@ import { createStore } from './store'
 import type { Group } from './mapping'
 import type { HistoryTrade } from '../history'
 
-interface RawDb { exec(sql: string): void; prepare(sql: string): { run(...p: unknown[]): unknown; all(...p: unknown[]): unknown } }
+const fsMod = 'node:fs'
+const osMod = 'node:os'
+const pathMod = 'node:path'
+const fs = await import(/* @vite-ignore */ fsMod) as { mkdtempSync(p: string): string; rmSync(p: string, o: { recursive: boolean; force: boolean }): void }
+const os = await import(/* @vite-ignore */ osMod) as { tmpdir(): string }
+const path = await import(/* @vite-ignore */ pathMod) as { join(...p: string[]): string; dirname(p: string): string }
+
+interface RawDb { exec(sql: string): void; prepare(sql: string): { run(...p: unknown[]): unknown; all(...p: unknown[]): unknown }; close?(): void }
 const nodeSqlite = 'node:sqlite'
 const sqliteMod = await import(/* @vite-ignore */ nodeSqlite).catch(() => null) as { DatabaseSync: new (path: string) => RawDb } | null
 
@@ -90,18 +97,59 @@ describe('createStore', () => {
     expect(called).toBe(false)
   })
 
-  it.skipIf(!sqliteMod)('连续保存串行执行，事务不交叠，最终为最后一次状态', async () => {
-    const { exec, events, violations } = makeExec()
-    const store = createStore(exec)
+  it.skipIf(!sqliteMod)('连续保存串行执行，最终为最后一次状态', async () => {
+    const { exec, violations } = makeExec()
+    let inFlight = 0
+    let maxInFlight = 0
+    const serialExec: AsyncRemoteCallback = async (sql, params, method) => {
+      inFlight++
+      maxInFlight = Math.max(maxInFlight, inFlight)
+      try {
+        await Promise.resolve()
+        return await exec(sql, params, method)
+      } finally {
+        inFlight--
+      }
+    }
+    const store = createStore(serialExec)
     await store.init(() => ({ groups: [], history: [] }))
+    maxInFlight = 0
     const mk = (code: string): Group[] => [{ id: 1, code, trades: [sampleGroups()[0].trades[0]] }]
     await Promise.all([store.saveGroups(mk('S1')), store.saveGroups(mk('S2')), store.saveGroups(mk('S3')), store.saveHistory(sampleHistory())])
     expect(violations()).toBe(0)
-    expect(events.filter(e => e === 'BEGIN').length).toBe(5) // init 建表迁移 1 次 + 4 次保存
-    expect(events.filter(e => e === 'COMMIT').length).toBe(5)
+    expect(maxInFlight).toBe(1)
     const res = await store.init(() => { throw new Error('库非空') })
     expect(res.groups.map(g => g.code)).toEqual(['S3'])
     expect(res.history).toEqual(sampleHistory())
+  })
+
+  it.skipIf(!sqliteMod)('连接池每条语句落到不同连接时保存、删除、读取仍正确', async () => {
+    const { DatabaseSync } = sqliteMod!
+    const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'floatpnl-test-')), 'pool.db')
+    const conns = [new DatabaseSync(file), new DatabaseSync(file)]
+    let turn = 0
+    const exec: AsyncRemoteCallback = async (sql, params, method) => {
+      const raw = conns[turn++ % conns.length]
+      const stmt = raw.prepare(sql)
+      if (method === 'run') {
+        stmt.run(...params)
+        return { rows: [] }
+      }
+      const rows = (stmt.all(...params) as Record<string, unknown>[]).map(r => Object.values(r))
+      return { rows: method === 'get' ? (rows[0] ?? []) : rows }
+    }
+    try {
+      const store = createStore(exec)
+      await store.init(() => ({ groups: sampleGroups(), history: sampleHistory() }))
+      await store.saveGroups([sampleGroups()[1]])
+      expect(stripIds(await store.readGroups())).toEqual(stripIds([sampleGroups()[1]]))
+      const res = await createStore(exec).init(() => { throw new Error('库非空') })
+      expect(stripIds(res.groups)).toEqual(stripIds([sampleGroups()[1]]))
+      expect(res.history).toEqual(sampleHistory())
+    } finally {
+      conns.forEach(c => c.close?.())
+      fs.rmSync(path.dirname(file), { recursive: true, force: true })
+    }
   })
 
   it.skipIf(!sqliteMod)('清空数据后重启不会重新调用 fallback 迁移旧数据', async () => {

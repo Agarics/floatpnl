@@ -176,6 +176,8 @@ const history = ref<HistoryTrade[]>([])
 // 浮窗 / 状态栏面板两个窗口共享同一份数据：保存后通知另一窗口重读
 const windowLabel = isTauri() ? getCurrentWindow().label : ''
 let syncing = false
+let syncBusy = false
+let localRev = 0
 let syncTimer = 0
 function notifyDataChanged() {
   if (!isTauri() || syncing) return
@@ -187,16 +189,58 @@ function notifyDataChanged() {
 
 watch(groups, v => {
   if (!storageReady.value || syncing) return
-  if (dbOk) saveGroups(v).catch(() => {})
-  else try { localStorage.setItem(KEY, persist(v)) } catch { /* 隐私模式等场景下忽略 */ }
-  notifyDataChanged()
+  localRev++
+  // 先落库再通知另一窗口重读，避免对端读到保存前的旧数据
+  if (dbOk) saveGroups(v).then(notifyDataChanged).catch(() => {})
+  else {
+    try { localStorage.setItem(KEY, persist(v)) } catch { /* 隐私模式等场景下忽略 */ }
+    notifyDataChanged()
+  }
 }, { deep: true })
 watch(history, v => {
   if (!storageReady.value || syncing) return
-  if (dbOk) saveHistory(v).catch(() => {})
-  else try { localStorage.setItem(HISTORY_KEY, JSON.stringify(v)) } catch { /* 忽略 */ }
-  notifyDataChanged()
+  localRev++
+  if (dbOk) saveHistory(v).then(notifyDataChanged).catch(() => {})
+  else {
+    try { localStorage.setItem(HISTORY_KEY, JSON.stringify(v)) } catch { /* 忽略 */ }
+    notifyDataChanged()
+  }
 }, { deep: true })
+
+// 另一窗口保存后重读数据库；窗口重新获得焦点时也调用，补齐隐藏期间错过的通知
+async function syncFromDb() {
+  if (!storageReady.value || syncBusy) return
+  syncBusy = true
+  try {
+    const rev = localRev
+    if (dbOk) {
+      const [g, h] = await Promise.all([readGroups(), readHistory()])
+      if (localRev !== rev) return // 读取期间本地有改动，以本地为准（本地保存会通知对端）
+      syncing = true
+      try {
+        groups.value = g
+        history.value = h
+        nextId = bumpNextId(nextId, groups.value)
+        await nextTick()
+      } finally {
+        syncing = false
+      }
+    } else {
+      syncing = true
+      try {
+        groups.value = loadGroups()
+        history.value = loadHistory()
+        nextId = bumpNextId(nextId, groups.value)
+        await nextTick()
+      } finally {
+        syncing = false
+      }
+    }
+  } catch { /* 忽略 */ } finally {
+    syncBusy = false
+  }
+  refreshQuotes()
+}
 
 onMounted(async () => {
   try {
@@ -458,31 +502,23 @@ onMounted(async () => {
       }
     })
     // 浮窗与状态栏面板互相同步：另一窗口保存后重读数据库
-    unlistenData = await listen<string>('data-changed', async e => {
-      if (e.payload === windowLabel) return
-      syncing = true
-      try {
-        if (dbOk) {
-          const [g, h] = await Promise.all([readGroups(), readHistory()])
-          groups.value = g
-          history.value = h
-        } else {
-          groups.value = loadGroups()
-          history.value = loadHistory()
-        }
-        nextId = bumpNextId(nextId, groups.value)
-        await nextTick()
-      } catch { /* 忽略 */ } finally {
-        syncing = false
-      }
-      refreshQuotes()
+    unlistenData = await listen<string>('data-changed', e => {
+      if (e.payload !== windowLabel) syncFromDb()
     })
+    window.addEventListener('focus', syncFromDb)
+    document.addEventListener('visibilitychange', onDocVisible)
   } catch { /* 忽略 */ }
 })
+
+function onDocVisible() {
+  if (document.visibilityState === 'visible') syncFromDb()
+}
 
 onBeforeUnmount(() => {
   unlistenHistory?.()
   unlistenData?.()
+  window.removeEventListener('focus', syncFromDb)
+  document.removeEventListener('visibilitychange', onDocVisible)
   clearTimeout(syncTimer)
   historyDialogRo?.disconnect()
 })
