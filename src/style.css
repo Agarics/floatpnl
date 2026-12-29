@@ -8,6 +8,15 @@
   --el-color-primary-dark-2: #3f38b7;
 }
 
+html {
+  /* 窗口高度自适应期间避免滚动条出现/消失引起宽度和高度抖动；超长内容仍可滚动 */
+  scrollbar-width: none;
+}
+
+html::-webkit-scrollbar {
+  display: none;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
