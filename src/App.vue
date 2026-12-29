@@ -3,11 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useDebounceFn, useDocumentVisibility, useIntervalFn, useResizeObserver } from '@vueuse/core'
 import { isTauri } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
-import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
+import { getCurrentWindow, LogicalSize } from '@tauri-apps/api/window'
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatDecimal, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
 import { fetchIntraday, fetchKline, fetchMarketOverview, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type ChartPeriod, type KlineBar, type MarketOverview, type MinutePoint, type Quote, type StockHit } from './quotes'
 import StockChart from './StockChart.vue'
+import { onDragPointerDown } from './windowDrag'
 import HistoryList from './HistoryList.vue'
 import { archiveOldTrades, localDate, parseHistoryList, shiftDate, type HistoryTrade } from './history'
 import { initDb, readHistory, saveGroups, saveHistory } from './db'
@@ -404,6 +405,8 @@ async function openHistory() {
       minHeight: 360,
       center: true,
       resizable: true,
+      decorations: false,
+      shadow: true,
     })
   } catch {
     historyVisible.value = true
@@ -592,52 +595,6 @@ onMounted(async () => {
     pinned.value = await win.isAlwaysOnTop()
   } catch { /* 查询/设置失败不影响页面使用 */ }
 })
-
-// 桌面端自己实现窗口拖动：Tauri 内置 startDragging 依赖当前鼠标事件，在 WebView 异步调用时经常无效。
-// 用 pointer 事件记录屏幕坐标，再通过 setPosition 移动窗口，避免依赖原生标题栏。
-type DragState = { id: number; sx: number; sy: number; wx: number; wy: number; raf: number; tx: number; ty: number }
-let dragState: DragState | null = null
-
-async function onDragPointerDown(e: PointerEvent) {
-  if (!isDesktop || e.button !== 0 || dragState) return
-  const target = e.target as HTMLElement | null
-  if (!target || target.closest('button, a, input, textarea, select, .el-dropdown, .el-popper')) return
-  if (!target.closest('[data-drag-region]')) return
-  e.preventDefault()
-  try {
-    const win = getCurrentWindow()
-    const [pos, scale] = await Promise.all([win.outerPosition(), win.scaleFactor()])
-    dragState = {
-      id: e.pointerId, sx: e.screenX, sy: e.screenY,
-      wx: pos.x / scale, wy: pos.y / scale, raf: 0, tx: 0, ty: 0,
-    }
-    window.addEventListener('pointermove', onDragPointerMove)
-    window.addEventListener('pointerup', onDragPointerEnd)
-    window.addEventListener('pointercancel', onDragPointerEnd)
-  } catch { /* 忽略 */ }
-}
-
-function onDragPointerMove(e: PointerEvent) {
-  if (!dragState || e.pointerId !== dragState.id) return
-  dragState.tx = Math.round(dragState.wx + (e.screenX - dragState.sx))
-  dragState.ty = Math.round(dragState.wy + (e.screenY - dragState.sy))
-  if (dragState.raf) return
-  dragState.raf = requestAnimationFrame(async () => {
-    const st = dragState
-    if (!st) return
-    st.raf = 0
-    try { await getCurrentWindow().setPosition(new LogicalPosition(st.tx, st.ty)) } catch { /* 忽略 */ }
-  })
-}
-
-function onDragPointerEnd(e: PointerEvent) {
-  if (!dragState || e.pointerId !== dragState.id) return
-  if (dragState.raf) cancelAnimationFrame(dragState.raf)
-  dragState = null
-  window.removeEventListener('pointermove', onDragPointerMove)
-  window.removeEventListener('pointerup', onDragPointerEnd)
-  window.removeEventListener('pointercancel', onDragPointerEnd)
-}
 
 async function togglePin() {
   const next = !pinned.value
@@ -964,7 +921,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             <el-popover
               trigger="hover"
               placement="bottom"
-              :width="330"
+              width="min(540px, calc(100vw - 16px))"
               :show-after="220"
               :hide-after="120"
               :popper-options="chartPopperOptions"

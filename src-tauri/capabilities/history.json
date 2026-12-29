@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "history",
-  "description": "历史交易记录独立窗口：SQLite 读写与事件同步",
+  "description": "历史交易记录独立窗口：SQLite 读写、事件同步、无边框拖动与关闭",
   "windows": [
     "history"
   ],
@@ -9,6 +9,10 @@
     "core:default",
     "sql:default",
     "sql:allow-execute",
-    "core:event:default"
+    "core:event:default",
+    "core:window:allow-set-position",
+    "core:window:allow-outer-position",
+    "core:window:allow-scale-factor",
+    "core:window:allow-close"
   ]
 }

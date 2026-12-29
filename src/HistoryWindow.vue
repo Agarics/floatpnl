@@ -1,10 +1,12 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { isTauri } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
+import { getCurrentWindow } from '@tauri-apps/api/window'
 import HistoryList from './HistoryList.vue'
 import { parseHistoryList, type HistoryTrade } from './history'
 import { initDb, readHistory, saveHistory } from './db'
+import { onDragPointerDown } from './windowDrag'
 
 const HISTORY_KEY = 'calc-tool-history-v1'
 const items = ref<HistoryTrade[]>([])
@@ -53,6 +55,14 @@ async function clearAll() {
   await notifyMain()
 }
 
+async function closeWindow() {
+  try { await getCurrentWindow().close() } catch { /* 忽略 */ }
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape') closeWindow()
+}
+
 onMounted(async () => {
   try {
     const data = await initDb(() => ({ groups: [], history: readLocal() }))
@@ -62,6 +72,7 @@ onMounted(async () => {
     items.value = readLocal()
   }
   loading.value = false
+  window.addEventListener('keydown', onKeydown)
   if (isTauri()) {
     try {
       unlisten = await listen<string>('history-changed', async e => {
@@ -71,21 +82,25 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(() => { unlisten?.() })
+onBeforeUnmount(() => {
+  unlisten?.()
+  window.removeEventListener('keydown', onKeydown)
+})
 </script>
 
 <template>
-  <div class="hw-page">
+  <div class="hw-page" @pointerdown="onDragPointerDown">
     <section class="hw-panel">
-      <header class="hw-bar">
-        <h1 class="hw-title">历史交易记录</h1>
-        <span class="hw-count">{{ items.length }} 笔</span>
+      <header class="hw-bar" data-drag-region>
+        <h1 class="hw-title" data-drag-region>历史交易记录</h1>
+        <span class="hw-count" data-drag-region>{{ items.length }} 笔</span>
         <div class="hw-actions">
           <el-popconfirm v-if="items.length" title="确定清空全部历史记录？" confirm-button-text="清空" cancel-button-text="取消" @confirm="clearAll">
             <template #reference>
               <el-button text size="small" type="danger">清空历史</el-button>
             </template>
           </el-popconfirm>
+          <button type="button" class="hw-close" title="关闭" aria-label="关闭历史交易记录" @click="closeWindow">×</button>
         </div>
       </header>
       <div v-if="loading" class="history-empty">加载中…</div>
@@ -101,7 +116,7 @@ onBeforeUnmount(() => { unlisten?.() })
   height: 100vh;
   max-width: 680px;
   margin: 0 auto;
-  padding: 12px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
 }
@@ -113,17 +128,19 @@ onBeforeUnmount(() => { unlisten?.() })
   flex-direction: column;
   background: #fff;
   border: 1px solid #ecedf3;
-  border-radius: 14px;
-  padding: 10px 12px;
+  border-radius: 12px;
+  padding: 8px 12px 10px;
   box-shadow: 0 14px 34px -22px rgba(31, 41, 55, 0.25);
 }
 
 .hw-bar {
   flex: none;
   display: flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   margin-bottom: 8px;
+  user-select: none;
+  cursor: grab;
 }
 
 .hw-title {
@@ -140,6 +157,30 @@ onBeforeUnmount(() => { unlisten?.() })
 
 .hw-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: default;
+}
+
+.hw-close {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: #8a90a0;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.12s, background 0.12s;
+}
+
+.hw-close:hover {
+  color: #b42318;
+  background: #fee4e2;
 }
 
 .hw-panel :deep(.history-list) {
