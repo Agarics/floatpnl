@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isTradingTime, normalizeCode, parseMinuteData, parseSmartboxHint, parseTencentResponse } from './quotes'
+import { aggregateYearly, isTradingTime, normalizeCode, parseKlineData, parseMinuteData, parseSmartboxHint, parseTencentResponse } from './quotes'
 
 describe('normalizeCode', () => {
   it('6 位数字自动识别沪 / 深 / 北交所', () => {
@@ -98,6 +98,33 @@ describe('parseMinuteData', () => {
     expect(parseMinuteData(null, 'sh512480')).toEqual([])
     expect(parseMinuteData({}, 'sh512480')).toEqual([])
     expect(parseMinuteData({ data: {} }, 'sh512480')).toEqual([])
+  })
+})
+
+describe('parseKlineData / aggregateYearly', () => {
+  it('解析 A 股复权 K 线（qfqday），兼容港股无前缀 key', () => {
+    const cn = { data: { sh512480: { qfqday: [['2026-12-28', '0.720', '0.718', '0.725', '0.715', '12345.000'], ['bad'], ['2026-12-29', '0.721', '0.726', '0.730', '0.720', '20000']] } } }
+    expect(parseKlineData(cn, 'sh512480', 'day')).toEqual([
+      { date: '2026-12-28', open: '0.720', close: '0.718', high: '0.725', low: '0.715', volume: '12345.000' },
+      { date: '2026-12-29', open: '0.721', close: '0.726', high: '0.730', low: '0.720', volume: '20000' },
+    ])
+    const hk = { data: { hk00700: { week: [['2026-12-25', '350', '352', '355', '348', '1000']] } } }
+    expect(parseKlineData(hk, 'hk00700', 'week')[0].close).toBe('352')
+    expect(parseKlineData({}, 'sh512480', 'day')).toEqual([])
+  })
+
+  it('月线聚合为年线：首月开、末月收、区间高低、成交量求和', () => {
+    const months = [
+      { date: '2025-11-28', open: '0.60', close: '0.65', high: '0.66', low: '0.59', volume: '100' },
+      { date: '2025-12-31', open: '0.65', close: '0.70', high: '0.72', low: '0.64', volume: '200' },
+      { date: '2026-01-30', open: '0.71', close: '0.68', high: '0.75', low: '0.66', volume: '300' },
+      { date: '2026-02-27', open: '0.68', close: '0.80', high: '0.82', low: '0.67', volume: '400' },
+    ]
+    expect(aggregateYearly(months)).toEqual([
+      { date: '2025-12-31', open: '0.60', close: '0.70', high: '0.72', low: '0.59', volume: '300' },
+      { date: '2026-02-27', open: '0.71', close: '0.80', high: '0.82', low: '0.66', volume: '700' },
+    ])
+    expect(aggregateYearly([])).toEqual([])
   })
 })
 

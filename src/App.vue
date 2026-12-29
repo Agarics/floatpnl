@@ -5,8 +5,8 @@ import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window'
 import Decimal from 'decimal.js'
 import { calcDayChange, calcTrade, convertQtyValue, formatPrice, formatSigned, parseRecords, type QtyMode, type Side } from './calc'
-import { fetchIntraday, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type MinutePoint, type Quote, type StockHit } from './quotes'
-import IntradayChart from './IntradayChart.vue'
+import { fetchIntraday, fetchKline, fetchQuotes, isTradingTime, normalizeCode, searchStocks, type ChartPeriod, type KlineBar, type MinutePoint, type Quote, type StockHit } from './quotes'
+import StockChart from './StockChart.vue'
 import { archiveOldTrades, localDate, shiftDate, type HistoryTrade } from './history'
 import { initDb, saveGroups, saveHistory } from './db'
 import { bumpNextId, type Group, type Trade } from './db/mapping'
@@ -604,29 +604,44 @@ async function togglePin() {
   } catch { /* 设置失败保持原状态 */ }
 }
 
-// ---- 分时图（悬停组头统计区显示） ----
-interface IntradayEntry { state: 'loading' | 'ok' | 'error'; points: MinutePoint[]; at: number }
-const intraday = ref<Record<string, IntradayEntry>>({})
+// ---- 图表浮层（分时 / 日线 / 周线 / 年线，ECharts 绘制） ----
+interface ChartEntry { state: 'loading' | 'ok' | 'error'; at: number; points: MinutePoint[]; bars: KlineBar[] }
+const charts = ref<Record<string, ChartEntry>>({})
 const chartOpen = ref<string | null>(null)
+const chartMode = ref<ChartPeriod>('min')
+const chartModes: { label: string; value: ChartPeriod }[] = [
+  { label: '分时', value: 'min' },
+  { label: '日线', value: 'day' },
+  { label: '周线', value: 'week' },
+  { label: '年线', value: 'year' },
+]
 const isHkCode = (code: string) => normalizeCode(code)?.startsWith('hk') ?? false
-const intradayOf = (code: string) => {
+const chartKey = (norm: string, mode: ChartPeriod) => `${norm}:${mode}`
+const chartEntryOf = (code: string, mode: ChartPeriod = chartMode.value) => {
   const n = normalizeCode(code)
-  return n ? intraday.value[n] : undefined
+  return n ? charts.value[chartKey(n, mode)] : undefined
 }
-const chartState = (code: string): 'loading' | 'ok' | 'error' => intradayOf(code)?.state ?? 'loading'
-const intradayPoints = (code: string) => intradayOf(code)?.points ?? []
+const chartState = (code: string): 'loading' | 'ok' | 'error' => chartEntryOf(code)?.state ?? 'loading'
+const chartPoints = (code: string) => chartEntryOf(code)?.points ?? []
+const chartBars = (code: string) => chartEntryOf(code)?.bars ?? []
 
-async function loadIntraday(code: string) {
+async function loadChart(code: string, mode: ChartPeriod) {
   const norm = normalizeCode(code)
   if (!norm) return
-  const cur = intraday.value[norm]
+  const key = chartKey(norm, mode)
+  const cur = charts.value[key]
   if (cur && cur.state === 'ok' && Date.now() - cur.at < 15000) return
-  intraday.value = { ...intraday.value, [norm]: { state: 'loading', points: cur?.points ?? [], at: cur?.at ?? 0 } }
+  charts.value = { ...charts.value, [key]: { state: 'loading', at: cur?.at ?? 0, points: cur?.points ?? [], bars: cur?.bars ?? [] } }
   try {
-    const points = await fetchIntraday(norm)
-    intraday.value = { ...intraday.value, [norm]: { state: 'ok', points, at: Date.now() } }
+    if (mode === 'min') {
+      const points = await fetchIntraday(norm)
+      charts.value = { ...charts.value, [key]: { state: 'ok', at: Date.now(), points, bars: [] } }
+    } else {
+      const bars = await fetchKline(norm, mode)
+      charts.value = { ...charts.value, [key]: { state: 'ok', at: Date.now(), points: [], bars } }
+    }
   } catch {
-    intraday.value = { ...intraday.value, [norm]: { state: 'error', points: [], at: 0 } }
+    charts.value = { ...charts.value, [key]: { state: 'error', at: 0, points: [], bars: [] } }
   }
 }
 
@@ -634,12 +649,16 @@ function onChartShow(code: string) {
   const norm = normalizeCode(code)
   if (!norm) return
   chartOpen.value = norm
-  loadIntraday(code)
+  loadChart(norm, chartMode.value)
 }
 
 function onChartHide(code: string) {
   if (chartOpen.value === normalizeCode(code)) chartOpen.value = null
 }
+
+watch(chartMode, () => {
+  if (chartOpen.value) loadChart(chartOpen.value, chartMode.value)
+})
 
 // ---- 桌面浮窗：窗口高度随内容自适应，宽度固定；名称联想展开时预留底部空间 ----
 const pageEl = ref<HTMLElement | null>(null)
@@ -656,7 +675,7 @@ function fitWindow() {
     const maxH = Math.max(240, (window.screen.availHeight || 900) - 80)
     const baseH = Math.ceil(el.getBoundingClientRect().height) + 1
     // 名称联想预留下拉空间；历史弹窗至少撑到能完整显示
-    const extra = (suggestForId.value && suggestions.value.length ? 236 : 0) + (chartOpen.value ? 236 : 0)
+    const extra = (suggestForId.value && suggestions.value.length ? 236 : 0) + (chartOpen.value ? 286 : 0)
     const h = Math.min(
       historyVisible.value ? Math.max(baseH, 400) : baseH + extra,
       maxH,
@@ -844,7 +863,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
             <el-popover
               trigger="hover"
               placement="bottom"
-              :width="300"
+              :width="340"
               :show-after="220"
               :hide-after="120"
               popper-class="intraday-pop"
@@ -885,14 +904,17 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                     {{ formatSigned(groupViews[gi].day!.pct, 2, true) }}%
                   </span>
                 </div>
-                <IntradayChart
-                  v-if="intradayPoints(g.code).length"
-                  :points="intradayPoints(g.code)"
+                <el-segmented v-model="chartMode" :options="chartModes" size="small" class="chart-tabs" />
+                <StockChart
+                  v-if="chartMode === 'min' ? chartPoints(g.code).length : chartBars(g.code).length"
+                  :mode="chartMode"
+                  :points="chartPoints(g.code)"
+                  :bars="chartBars(g.code)"
                   :prev-close="groupViews[gi].quote?.prevClose || ''"
                   :hk="isHkCode(g.code)"
                 />
-                <div v-else-if="chartState(g.code) === 'error'" class="intraday-empty">分时数据获取失败</div>
-                <div v-else-if="chartState(g.code) === 'ok'" class="intraday-empty">暂无分时数据</div>
+                <div v-else-if="chartState(g.code) === 'error'" class="intraday-empty">数据获取失败</div>
+                <div v-else-if="chartState(g.code) === 'ok'" class="intraday-empty">暂无数据</div>
                 <div v-else class="intraday-empty">加载中…</div>
               </div>
             </el-popover>
@@ -1815,6 +1837,15 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
   flex: none;
   font-size: 12px;
   font-weight: 700;
+}
+
+.chart-tabs {
+  width: 100%;
+  margin-bottom: 4px;
+}
+
+.intraday :deep(.chart-tabs .el-segmented__item-label) {
+  font-size: 11.5px;
 }
 
 .intraday-empty {

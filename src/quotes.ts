@@ -146,6 +146,78 @@ export function parseMinuteData(json: unknown, code: string): MinutePoint[] {
   return out
 }
 
+export interface KlineBar {
+  date: string
+  open: string
+  close: string
+  high: string
+  low: string
+  volume: string
+}
+
+export type KlinePeriod = 'day' | 'week' | 'year'
+export type ChartPeriod = 'min' | KlinePeriod
+
+// 解析腾讯 K 线接口：data[code].qfqday / day（港股无复权前缀）等，行格式 [日期, 开, 收, 高, 低, 量]
+export function parseKlineData(json: unknown, code: string, period: 'day' | 'week' | 'month'): KlineBar[] {
+  const node = (json as { data?: Record<string, Record<string, unknown>> } | null)?.data?.[code]
+  if (!node) return []
+  const raw = node[`qfq${period}`] ?? node[period] ?? node[`hfq${period}`]
+  if (!Array.isArray(raw)) return []
+  const out: KlineBar[] = []
+  const num = /^\d+(\.\d+)?$/
+  for (const row of raw) {
+    if (!Array.isArray(row) || row.length < 6) continue
+    const [date, open, close, high, low, volume] = row.map(String)
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
+    if (![open, close, high, low].every(v => num.test(v))) continue
+    out.push({ date, open, close, high, low, volume: num.test(volume) ? volume : '0' })
+  }
+  return out
+}
+
+// 月线聚合成年线：开=首月开，收=末月收，高=最高，低=最低，量=合计
+export function aggregateYearly(months: KlineBar[]): KlineBar[] {
+  const years: KlineBar[] = []
+  const byYear = new Map<string, KlineBar[]>()
+  for (const m of months) {
+    const y = m.date.slice(0, 4)
+    const arr = byYear.get(y)
+    if (arr) arr.push(m)
+    else byYear.set(y, [m])
+  }
+  for (const [, arr] of byYear) {
+    let high = arr[0]
+    let low = arr[0]
+    let volume = 0
+    for (const b of arr) {
+      if (Number(b.high) > Number(high.high)) high = b
+      if (Number(b.low) < Number(low.low)) low = b
+      volume += Number(b.volume)
+    }
+    years.push({
+      date: arr[arr.length - 1].date,
+      open: arr[0].open,
+      close: arr[arr.length - 1].close,
+      high: high.high,
+      low: low.low,
+      volume: String(volume),
+    })
+  }
+  return years
+}
+
+// 拉取 K 线（日/周/年），年线由月线聚合
+export async function fetchKline(code: string, period: KlinePeriod): Promise<KlineBar[]> {
+  const p = period === 'year' ? 'month' : period
+  const count = p === 'month' ? 320 : 160
+  const { data } = await http.get('https://web.ifzq.gtimg.cn/appstock/app/fqkline/get', {
+    params: { param: `${code},${p},,,${count},qfq` },
+  })
+  const bars = parseKlineData(data, code, p)
+  return period === 'year' ? aggregateYearly(bars) : bars
+}
+
 // 拉取当日分时数据（code 为规范化代码，如 sh512480 / hk00700）
 export async function fetchIntraday(code: string): Promise<MinutePoint[]> {
   const { data } = await http.get('https://web.ifzq.gtimg.cn/appstock/app/minute/query', {
