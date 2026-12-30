@@ -1263,7 +1263,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                       <div class="stat">
                         <span class="stat-label">累计</span>
                         <span class="stat-value num" :class="trendOf(groupViews[gi].subtotal)">
-                          {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 6) : '—' }}
+                          {{ groupViews[gi].subtotal ? formatSigned(groupViews[gi].subtotal!, 2) : '—' }}
                           <span v-if="groupViews[gi].subtotalPct" class="stat-pct">({{ formatSigned(groupViews[gi].subtotalPct!, 2, true) }}%)</span>
                         </span>
                       </div>
@@ -1343,32 +1343,24 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                   autocomplete="off"
                   :placeholder="t.qtyMode === 'amount' ? '金额' : '1'"
                   :title="t.qtyMode === 'amount'
-                    ? `${t.baseSide === 'buy' ? '买入' : '卖出'}金额（元），按基准价折算数量，另一条腿按同一数量计算`
+                    ? `${t.baseSide === 'buy' ? '买入' : '卖出'}金额（元），按基准价折算为整数份额，另一条腿按同一数量计算`
                     : `${t.baseSide === 'buy' ? '买入' : '卖出'}数量（份/股），另一条腿按同一数量计算`"
                   class="cell-input cell-number cell-qty"
                   @update:model-value="val => onQty(t, val)"
                   @keydown="e => onNumKeydown(t, 'qty', e as KeyboardEvent)"
                 >
                   <template #prefix>
-                    <el-dropdown trigger="click" placement="bottom-start" @command="cmd => setQtyMode(t, cmd)">
-                      <el-tooltip :content="t.qtyMode === 'amount' ? '当前按金额输入，点击切换为数量' : '当前按数量输入，点击切换为金额'" placement="top" :show-after="300">
-                        <button
-                          type="button"
-                          class="in-prefix mode-prefix"
-                          :aria-label="t.qtyMode === 'amount' ? '输入类型：金额，点击切换' : '输入类型：数量，点击切换'"
-                          @mousedown.prevent
-                        >
-                          {{ t.qtyMode === 'amount' ? '额' : '量' }}
-                          <svg viewBox="0 0 10 10" width="6" height="6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="2,3.5 5,6.5 8,3.5" /></svg>
-                        </button>
-                      </el-tooltip>
-                      <template #dropdown>
-                        <el-dropdown-menu>
-                          <el-dropdown-item command="qty">数量（份/股）</el-dropdown-item>
-                          <el-dropdown-item command="amount">金额（元）</el-dropdown-item>
-                        </el-dropdown-menu>
-                      </template>
-                    </el-dropdown>
+                    <el-tooltip :content="t.qtyMode === 'amount' ? '当前按金额输入，点击切换为数量' : '当前按数量输入，点击切换为金额'" placement="top" :show-after="300">
+                      <button
+                        type="button"
+                        class="in-prefix mode-prefix"
+                        :aria-label="t.qtyMode === 'amount' ? '输入类型：金额，点击切换' : '输入类型：数量，点击切换'"
+                        @mousedown.prevent
+                        @click="setQtyMode(t, t.qtyMode === 'amount' ? 'qty' : 'amount')"
+                      >
+                        {{ t.qtyMode === 'amount' ? '额' : '量' }}
+                      </button>
+                    </el-tooltip>
                   </template>
                   <template #suffix>
                     <span class="spin">
@@ -1390,7 +1382,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
                 <div class="diff-box">
                   <template v-if="groupViews[gi].trades[ti].kind === 'ok'">
                     <span class="num diff-num" :class="trendOf(groupViews[gi].trades[ti].amount)">
-                      {{ formatSigned(groupViews[gi].trades[ti].amount!, 6) }}
+                      {{ formatSigned(groupViews[gi].trades[ti].amount!, 2) }}
                     </span>
                     <span class="pill" :class="trendOf(groupViews[gi].trades[ti].diff)">
                       <span class="arrow">{{ arrowOf(groupViews[gi].trades[ti].diff!) }}</span>
@@ -1445,7 +1437,7 @@ function onNumKeydown(t: Trade, field: 'basePrice' | 'qty', e: KeyboardEvent) {
         <span class="summary-label">全部合计盈亏</span>
         <template v-if="totals.length">
           <span v-for="t in totals" :key="t.cur" class="summary-value num" :class="trendOf(t.sum)">
-            {{ formatSigned(t.sum, 6) }}<span v-if="totals.length > 1" class="summary-cur">{{ t.cur }}</span>
+            {{ formatSigned(t.sum, 2) }}<span v-if="totals.length > 1" class="summary-cur">{{ t.cur }}</span>
           </span>
         </template>
         <span v-else class="summary-value">—</span>

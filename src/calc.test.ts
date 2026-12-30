@@ -93,6 +93,16 @@ describe('calcTrade（单笔做T）', () => {
     expect(formatSigned(r.pct, 2, true)).toBe('+1.25')
   })
 
+  it('金额模式折算数量向下取整为整数份', () => {
+    const r = calcTrade('0.727', 'buy', '0.724', '40000', 'amount')
+    expect(r.kind).toBe('ok')
+    if (r.kind !== 'ok') return
+    expect(r.cost.toFixed()).toBe('39999.54') // 55020 份 × 0.727
+    expect(r.amount.toFixed()).toBe('-165.06') // 55020 份 × (0.724-0.727)
+    const small = calcTrade('0.727', 'buy', '0.724', '0.5', 'amount')
+    expect(small).toEqual({ kind: 'badqty' }) // 不足 1 份
+  })
+
   it('基准价为 0 或负数时无论方向/模式都返回 badbase（不再出现 NaN/Infinity）', () => {
     for (const side of ['buy', 'sell'] as const) {
       for (const mode of ['qty', 'amount'] as const) {
@@ -124,20 +134,23 @@ describe('calcTrade（单笔做T）', () => {
 
 describe('convertQtyValue（数量↔金额换算）', () => {
   it('数量→金额 ×基准价；金额→数量 ÷基准价', () => {
-    expect(convertQtyValue('1', '0.727', 'amount')).toBe('0.727')
+    expect(convertQtyValue('1', '0.727', 'amount')).toBe('0.73')
     expect(convertQtyValue('1000', '0.727', 'amount')).toBe('727')
     expect(convertQtyValue('727', '0.727', 'qty')).toBe('1000')
     expect(convertQtyValue('.5', '2', 'amount')).toBe('1')
   })
 
-  it('保留 8 位小数，来回切换误差很小', () => {
+  it('金额→数量向下取整为整数份', () => {
     const amount = convertQtyValue('1000', '0.727', 'amount')
     expect(amount).toBe('727')
-    expect(convertQtyValue(amount, '0.727', 'qty')).toBe('1000') // 换算回来不丢
-    const units = convertQtyValue('100', '0.727', 'qty')
-    expect(units).toBe('137.55158184') // 100 / 0.727 保留 8 位
-    const back = convertQtyValue(units, '0.727', 'amount')
-    expect(new Decimal(back).minus(100).abs().lt('0.000001')).toBe(true)
+    expect(convertQtyValue(amount, '0.727', 'qty')).toBe('1000')
+    expect(convertQtyValue('100', '0.727', 'qty')).toBe('137') // 137.55… 向下取整
+    expect(convertQtyValue('40000', '0.727', 'qty')).toBe('55020')
+  })
+
+  it('数量→金额保留 2 位小数', () => {
+    expect(convertQtyValue('27624', '0.72391', 'amount')).toBe('19997.29')
+    expect(convertQtyValue('3', '0.333', 'amount')).toBe('1')
   })
 
   it('基准价无效、数量为空/0/非法时返回空串', () => {

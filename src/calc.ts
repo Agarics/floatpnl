@@ -61,7 +61,7 @@ export type TradeCalcResult =
 
 // 单笔做T盈亏（纯函数，便于单测）：
 // 基准买入：基准价=买入价，实时价=卖出价；基准卖出：基准价=卖出价，实时价=买入回补价。
-// qtyMode='qty'：输入值为两条腿共用的数量；'amount'：输入值为基准腿金额（基准买入=买入金额，基准卖出=卖出金额），按基准价折算数量。
+// qtyMode='qty'：输入值为两条腿共用的数量；'amount'：输入值为基准腿金额（基准买入=买入金额，基准卖出=卖出金额），按基准价折算为整数份（向下取整）。
 // 盈亏金额 = 卖出金额 − 买入金额；收益率 = 盈亏金额 ÷ 买入金额；diff = 每份差额（卖出价 − 买入价）。
 export function calcTrade(
   basePrice: string,
@@ -87,14 +87,11 @@ export function calcTrade(
   let cost: Decimal
   let proceeds: Decimal
   if (qtyMode === 'amount') {
-    const units = val.div(baseP)
-    if (isBuyBase) {
-      cost = val
-      proceeds = liveP.times(units)
-    } else {
-      proceeds = val
-      cost = liveP.times(units)
-    }
+    // 金额折算份额向下取整为整数份，再按整数份计算两条腿金额
+    const units = val.div(baseP).floor()
+    if (units.lte(0)) return { kind: 'badqty' }
+    cost = buyPrice.times(units)
+    proceeds = sellPrice.times(units)
   } else {
     cost = buyPrice.times(val)
     proceeds = sellPrice.times(val)
@@ -103,7 +100,7 @@ export function calcTrade(
   return { kind: 'ok', diff: sellPrice.minus(buyPrice), pct: amount.div(cost).times(100), amount, cost }
 }
 
-// 切换 数量↔金额：按基准价换算（数量→金额 ×基准价，金额→数量 ÷基准价），保留 8 位小数减少来回切换偏差；无法换算返回 ''
+// 切换 数量↔金额：按基准价换算（数量→金额 ×基准价保留 2 位小数，金额→数量 ÷基准价并向下取整为整数份）
 export function convertQtyValue(value: string, basePrice: string, to: QtyMode): string {
   let bp: Decimal
   try {
@@ -114,8 +111,8 @@ export function convertQtyValue(value: string, basePrice: string, to: QtyMode): 
   if (!bp.isFinite() || bp.lte(0)) return ''
   const cur = parseQty(value)
   if (!cur || cur.lte(0)) return ''
-  const v = to === 'amount' ? cur.times(bp) : cur.div(bp)
-  return v.toDecimalPlaces(8, Decimal.ROUND_HALF_UP).toFixed()
+  if (to === 'qty') return cur.div(bp).floor().toFixed()
+  return cur.times(bp).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed()
 }
 
 // 今日涨跌（相对昨收）：涨跌额 = 最新价 − 昨收；涨跌幅 = 涨跌额 ÷ 昨收 × 100
