@@ -179,6 +179,8 @@ let syncing = false
 let syncBusy = false
 let localRev = 0
 let syncTimer = 0
+let lastGroupSave: Promise<void> = Promise.resolve()
+let lastHistorySave: Promise<void> = Promise.resolve()
 function notifyDataChanged() {
   if (!isTauri() || syncing) return
   clearTimeout(syncTimer)
@@ -191,7 +193,7 @@ watch(groups, v => {
   if (!storageReady.value || syncing) return
   localRev++
   // 先落库再通知另一窗口重读，避免对端读到保存前的旧数据
-  if (dbOk) saveGroups(v).then(notifyDataChanged).catch(() => {})
+  if (dbOk) lastGroupSave = saveGroups(v).then(notifyDataChanged).catch(() => {})
   else {
     try { localStorage.setItem(KEY, persist(v)) } catch { /* 隐私模式等场景下忽略 */ }
     notifyDataChanged()
@@ -200,7 +202,7 @@ watch(groups, v => {
 watch(history, v => {
   if (!storageReady.value || syncing) return
   localRev++
-  if (dbOk) saveHistory(v).then(notifyDataChanged).catch(() => {})
+  if (dbOk) lastHistorySave = saveHistory(v).then(notifyDataChanged).catch(() => {})
   else {
     try { localStorage.setItem(HISTORY_KEY, JSON.stringify(v)) } catch { /* 忽略 */ }
     notifyDataChanged()
@@ -342,21 +344,24 @@ watch(loadState, s => {
 // 首屏拉一次；之后仅交易时段且页面可见时每 1 秒轮询；组件卸载后 useIntervalFn 自动清理
 refreshQuotes()
 const visibility = useDocumentVisibility()
+// 跨天：切换今日并归档旧交易（窗口从隐藏恢复时也要补跑）
+function rollover() {
+  const d = localDate()
+  if (d === today.value) return
+  today.value = d
+  archiveOld()
+}
 watch(visibility, v => {
   if (v !== 'visible') return
   now.value = new Date()
+  rollover()
   autoOn.value = isTradingTime(watching.value)
   if (autoOn.value) refreshQuotes()
 })
 useIntervalFn(() => {
   now.value = new Date()
   if (visibility.value !== 'visible') return
-  // 跨天：切换今日并归档旧交易
-  const d = localDate()
-  if (d !== today.value) {
-    today.value = d
-    archiveOld()
-  }
+  rollover()
   autoOn.value = isTradingTime(watching.value)
   if (autoOn.value) refreshQuotes()
 }, REFRESH_MS, { immediate: true })
@@ -425,7 +430,7 @@ const totals = computed<{ cur: 'CNY' | 'HKD'; sum: Decimal }[]>(() => {
 const tradeCount = computed(() => groups.value.reduce((n, g) => n + todayTrades(g).length, 0))
 
 // 把早于今天的交易移入历史（分组代码保留；历史记录保存归档时的参考价）
-function archiveOld() {
+async function archiveOld() {
   const res = archiveOldTrades(
     groups.value,
     today.value,
@@ -435,7 +440,9 @@ function archiveOld() {
   if (!res.archived.length) return
   groups.value = res.groups
   history.value = [...res.archived, ...history.value]
-  // 通知已打开的历史独立窗口刷新
+  // 等落库完成后再通知历史独立窗口重读，避免读到归档前的旧数据
+  await nextTick()
+  await Promise.all([lastGroupSave, lastHistorySave])
   if (isDesktop) emit('history-changed', 'main').catch(() => {})
 }
 

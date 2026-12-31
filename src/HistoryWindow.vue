@@ -78,13 +78,17 @@ onMounted(async () => {
       unlisten = await listen<string>('history-changed', async e => {
         if (e.payload === 'main') await reload()
       })
+      // 补读监听注册前可能错过的归档
+      await reload()
     } catch { /* 忽略 */ }
   }
+  window.addEventListener('focus', reload)
 })
 
 onBeforeUnmount(() => {
   unlisten?.()
   window.removeEventListener('keydown', onKeydown)
+  window.removeEventListener('focus', reload)
 })
 </script>
 
